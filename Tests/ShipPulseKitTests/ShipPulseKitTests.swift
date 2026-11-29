@@ -97,17 +97,26 @@ private func day(_ iso: String) -> Date {
     }
 }
 
+/// A fresh queue directory with a space in its path, like the real `Application Support`.
 private func temporaryDirectory() -> URL {
-    FileManager.default.temporaryDirectory.appending(path: "ShipPulseKitTests-\(UUID().uuidString)")
+    FileManager.default.temporaryDirectory.appending(path: "ShipPulseKit Tests \(UUID().uuidString)/Queue")
 }
 
 @Suite struct DataContainerTests {
-    private func makeContainer(directory: URL = temporaryDirectory(), suite: String = freshSuite(), maxCount: Int = 500, maxAge: TimeInterval = 3600) -> DataContainer {
-        DataContainer(directory: directory, maxAge: maxAge, maxCount: maxCount, defaultsSuite: suite)
+    private func makeContainer(
+        directory: URL = temporaryDirectory(),
+        suite: String = freshSuite(),
+        maxCount: Int = 500,
+        maxAge: TimeInterval = 3600,
+        bundleIdentifier: String? = "com.example.app"
+    ) -> DataContainer {
+        DataContainer(directory: directory, maxAge: maxAge, maxCount: maxCount, bundleIdentifier: bundleIdentifier, defaultsSuite: suite)
     }
 
-    private func record(_ name: String, at date: Date = Date()) -> PendingRecord {
-        PendingRecord(kind: .activeDay, recordName: name, fields: [.day: .string("2026-11-01")], createdAt: date)
+    private func record(_ name: String, at date: Date = Date(), bundleID: String? = nil) -> PendingRecord {
+        var fields: [Schema.Field: FieldValue] = [.day: .string("2026-11-01")]
+        if let bundleID { fields[.bundleID] = .string(bundleID) }
+        return PendingRecord(kind: .activeDay, recordName: name, fields: fields, createdAt: date)
     }
 
     @Test func persistsUntilRemoved() async throws {
@@ -123,6 +132,33 @@ private func temporaryDirectory() -> URL {
         let written = record("a")
         try await makeContainer(directory: directory).enqueue([written])
         #expect(try await makeContainer(directory: directory).pending(limit: 10) == [written])
+    }
+
+    @Test func readsAQueueUnderANonASCIIFolder() async throws {
+        // A localized folder name is percent-encoded the same way a space is.
+        let directory = FileManager.default.temporaryDirectory.appending(path: "Données 한국 \(UUID().uuidString)/Queue")
+        let container = makeContainer(directory: directory)
+        try await container.enqueue([record("a")])
+        #expect(try await container.pending(limit: 10).map(\.recordName) == ["a"])
+    }
+
+    @Test func leavesAnotherAppsRecordsAlone() async throws {
+        // Unsandboxed macOS apps share one Application Support folder.
+        let directory = temporaryDirectory()
+        let mine = makeContainer(directory: directory, maxCount: 1, bundleIdentifier: "com.example.mine")
+        let theirs = makeContainer(directory: directory, bundleIdentifier: "com.example.theirs")
+        try await theirs.enqueue([record("theirs", at: Date() - 60, bundleID: "com.example.theirs")])
+        try await mine.enqueue([record("mine", bundleID: "com.example.mine")])
+
+        #expect(try await mine.pending(limit: 10).map(\.recordName) == ["mine"])
+        #expect(try await theirs.pending(limit: 10).map(\.recordName) == ["theirs"])
+    }
+
+    @Test func pendingNeverReturnsExpiredRecords() async throws {
+        // Records can sit on disk from before an update; uploads respect maxAge anyway.
+        let directory = temporaryDirectory()
+        try await makeContainer(directory: directory, maxAge: 7200).enqueue([record("old", at: Date() - 3600)])
+        #expect(try await makeContainer(directory: directory, maxAge: 60).pending(limit: 10).isEmpty)
     }
 
     @Test func reenqueueOverwrites() async throws {
@@ -279,7 +315,7 @@ private actor RecordingUploader: RecordUploading {
 
 @Suite struct EngineTests {
     @MainActor private func makeEngine(_ uploader: RecordingUploader, configuration: Configuration = Configuration(sampling: .fixed(rate: 1), diagnosticSampling: .fixed(rate: 1))) throws -> (Engine, DataContainer) {
-        let container = DataContainer(directory: temporaryDirectory(), maxAge: 3600, maxCount: 500, defaultsSuite: freshSuite())
+        let container = DataContainer(directory: temporaryDirectory(), maxAge: 3600, maxCount: 500, bundleIdentifier: context.bundleIdentifier, defaultsSuite: freshSuite())
         let engine = try Engine(configuration: configuration, container: container, uploader: uploader, context: context)
         return (engine, container)
     }

@@ -18,6 +18,7 @@ actor DataContainer {
     private let directory: URL
     private let maxAge: TimeInterval
     private let maxCount: Int
+    private let bundleIdentifier: String?
     private let defaults: UserDefaults
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
@@ -39,14 +40,24 @@ actor DataContainer {
     ///     ``defaultDirectory()``; tests pass a temporary one.
     ///   - maxAge: Pending records older than this are dropped.
     ///   - maxCount: The most pending records kept; the oldest go first.
+    ///   - bundleIdentifier: The app whose records this container reads. Unsandboxed macOS
+    ///     apps share one `Application Support` folder, so records another app queued there
+    ///     are left alone rather than uploaded to this app's container.
     ///   - defaultsSuite: The UserDefaults suite for the install ID, retention state and
     ///     sampling rates. `nil` is `UserDefaults.standard`; tests pass a unique suite.
     ///     `UserDefaults` isn't `Sendable`, so the container creates its own instance
     ///     rather than sharing one with its caller.
-    init(directory: URL = DataContainer.defaultDirectory(), maxAge: TimeInterval, maxCount: Int, defaultsSuite: String? = nil) {
+    init(
+        directory: URL = DataContainer.defaultDirectory(),
+        maxAge: TimeInterval,
+        maxCount: Int,
+        bundleIdentifier: String? = Bundle.main.bundleIdentifier,
+        defaultsSuite: String? = nil
+    ) {
         self.directory = directory
         self.maxAge = maxAge
         self.maxCount = maxCount
+        self.bundleIdentifier = bundleIdentifier
         self.defaults = defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
 
@@ -143,11 +154,14 @@ actor DataContainer {
     /// The oldest pending records, so a long offline period uploads in the order events
     /// happened.
     ///
+    /// Prunes first, so an upload never sends a record past ``maxAge`` or beyond ``maxCount``.
+    ///
     /// - Parameter limit: The most records to return.
     /// - Returns: Up to `limit` records, oldest first.
     /// - Throws: A file-system error if the directory can't be read.
     func pending(limit: Int) throws -> [PendingRecord] {
-        try load().sorted { $0.createdAt < $1.createdAt }.prefix(limit).map { $0 }
+        try prune(now: Date())
+        return try load().sorted { $0.createdAt < $1.createdAt }.prefix(limit).map { $0 }
     }
 
     /// Deletes records CloudKit accepted.
@@ -191,18 +205,26 @@ actor DataContainer {
     }
 
     private func scan() throws -> (records: [PendingRecord], undecodable: [URL]) {
-        guard FileManager.default.fileExists(atPath: directory.path()) else { return ([], []) }
+        // `path()` percent-encodes, so "Application Support" would never be found.
+        guard FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) else { return ([], []) }
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
         var records: [PendingRecord] = []
         var undecodable: [URL] = []
         for url in files where url.pathExtension == "json" {
             if let data = try? Data(contentsOf: url), let record = try? decoder.decode(PendingRecord.self, from: data) {
-                records.append(record)
+                if belongsToThisApp(record) { records.append(record) }
             } else {
                 undecodable.append(url)
             }
         }
         return (records, undecodable)
+    }
+
+    /// Records carry the bundle ID they were queued by. One without it predates the field,
+    /// so it's treated as this app's.
+    private func belongsToThisApp(_ record: PendingRecord) -> Bool {
+        guard let bundleIdentifier, case .string(let owner)? = record.fields[.bundleID] else { return true }
+        return owner == bundleIdentifier
     }
 
     private func fileURL(for recordName: String) -> URL {
