@@ -38,7 +38,12 @@ final class Engine {
         context: RecordContext = DeviceContext.current()
     ) throws(ShipPulseKitError) {
         self.configuration = configuration
-        self.container = container ?? DataContainer(maxAge: configuration.maxPendingRecordAge, maxCount: configuration.maxPendingRecords)
+        // The container filters by the same bundle ID the records are stamped with.
+        self.container = container ?? DataContainer(
+            maxAge: configuration.maxPendingRecordAge,
+            maxCount: configuration.maxPendingRecords,
+            bundleIdentifier: context.bundleIdentifier
+        )
         if let uploader {
             self.uploader = uploader
         } else {

@@ -315,7 +315,7 @@ private actor RecordingUploader: RecordUploading {
 
 @Suite struct EngineTests {
     @MainActor private func makeEngine(_ uploader: RecordingUploader, configuration: Configuration = Configuration(sampling: .fixed(rate: 1), diagnosticSampling: .fixed(rate: 1))) throws -> (Engine, DataContainer) {
-        let container = DataContainer(directory: temporaryDirectory(), maxAge: 3600, maxCount: 500, defaultsSuite: freshSuite())
+        let container = DataContainer(directory: temporaryDirectory(), maxAge: 3600, maxCount: 500, bundleIdentifier: context.bundleIdentifier, defaultsSuite: freshSuite())
         let engine = try Engine(configuration: configuration, container: container, uploader: uploader, context: context)
         return (engine, container)
     }
