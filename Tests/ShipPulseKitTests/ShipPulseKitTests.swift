@@ -14,6 +14,17 @@ private func day(_ iso: String) -> Date {
     ISO8601DateFormatter().date(from: iso)!
 }
 
+@Suite struct ConfigurationTests {
+    @Test func databaseDefaultsToPrivate() {
+        #expect(Configuration().database == .private)
+        #expect(Configuration(containerIdentifier: "iCloud.com.example.metrics").database == .private)
+    }
+
+    @Test func acceptsExplicitPublicDatabase() {
+        #expect(Configuration(database: .public).database == .public)
+    }
+}
+
 @Suite struct RetentionTrackerTests {
     private let fresh = RetentionTracker.State(installID: "abc")
 

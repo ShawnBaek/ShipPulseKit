@@ -33,8 +33,7 @@ Collect these facts and show them to the person:
 ## 2. Choose the container
 
 **The app's existing container is fine and is the usual choice.** ShipPulseKit only adds
-`SP`-prefixed record types to the public database (the default). It doesn't touch the app's
-record types, records or private database, so Core Data and SwiftData sync keep working.
+`SP`-prefixed record types to the container schema.
 
 - **The app already has iCloud with CloudKit:** configure nothing. `ShipPulseKit.start()`
   without arguments uses the **first** container in the entitlements. Confirm that the first
@@ -46,8 +45,9 @@ record types, records or private database, so Core Data and SwiftData sync keep 
 - **No iCloud yet:** add the iCloud capability with CloudKit and a container. This changes
   signing and the App ID. **Ask** first.
 
-Keep the default `database: .public`. With `.private`, neither the developer nor the
-ShipPulse app can read other users' records.
+Use the default `database: .private` for each user's own iCloud records. Published builds
+through `0.2.3` need `Configuration(database: .private)` explicitly. Use `.public` when
+the developer wants to opt in to cross-user ShipPulse dashboards.
 
 List every container that release builds will actually write to, one per bundle ID. Ask
 which ones are in use; unused configurations can be skipped.
@@ -132,10 +132,9 @@ Prerequisites:
 - Ask once for the team ID.
 - `xcrun cktool save-token` must already be done by the person.
 
-If the exported schema already has `SPMetricSummary` or `CREATE ROLE ShipPulseAdmin`, the
-schema is already installed. Don't merge again, because that would duplicate it; compare the
-existing `SP*` types with the package's `ShipPulseKit.ckdb` and report any differences to the
-person instead.
+If the exported schema contains any `SP*` types or the `ShipPulseAdmin` role, compare them
+with the package's `ShipPulseKit.ckdb`. Reuse a complete schema. If only part of the schema
+is present, report the missing declarations and fields before preparing an additive merge.
 
 1. **Back up and merge** (read-only):
 
@@ -180,9 +179,10 @@ Never run `cktool reset-schema`. Never import into Production.
 
 ## 7. Production deploy is the person's job
 
-TestFlight and App Store builds write to **Production**. CloudKit never creates record types
-there on its own, so a release build without the deployed schema uploads nothing. Records
-wait on the device for up to 30 days (500 at most), then the oldest are dropped.
+TestFlight and App Store builds require the developer to deploy the record types to
+**Production** once per container. This applies to both database scopes. App users sign in
+to iCloud to write records. Records wait on the device for up to 30 days (500 at most)
+when the schema is missing.
 
 The person deploys in CloudKit Console: **container → Deploy Schema Changes**. Deploy ships
 **every** pending Development change, not just ShipPulseKit's.
@@ -196,8 +196,8 @@ Afterwards, confirm with a read-only export of the `production` environment.
 
 ## 8. Optional: the ShipPulseAdmin role
 
-Collecting and reading work without this role. The developer needs it only to change
-sampling rates (`SPConfig`) or delete old records. If they want it:
+Use this optional role for public database integrations that need to change sampling rates
+(`SPConfig`) or delete old records.
 
 - **Not the Security Roles page:** that page only *defines* what the role may do. Its
   permissions already come from the schema; don't edit or save it.
@@ -211,8 +211,9 @@ sampling rates (`SPConfig`) or delete old records. If they want it:
 ## 9. Verify records arrive
 
 - **Retention:** run a debug build on a device or simulator signed in to iCloud. Records go
-  to **Development**. Check Console → Records → public database for `SPInstall` and
-  `SPActiveDay` records.
+  to **Development**. Verify `SPInstall` and `SPActiveDay` with a private database query
+  authenticated as that iCloud account. For an explicit public database integration, query
+  the public database in Console → Records.
 - **Metrics and diagnostics:** these need a physical device.
   - MetricKit delivers reports about once a day, and diagnostics on the next launch.
   - To test sooner, use Xcode's **Debug → Simulate MetricKit Payloads**.

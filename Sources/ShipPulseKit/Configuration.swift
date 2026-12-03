@@ -11,14 +11,9 @@ import Foundation
 public struct Configuration: Sendable, Equatable {
     /// Where records are written inside your container.
     public enum Database: Sendable, Equatable {
-        /// Records from every user's device land in your container.
-        ///
-        /// This is what the ShipPulse app reads; use it in production.
+        /// Puts records in the app's public database for opt-in, cross-user dashboards.
         case `public`
-        /// Records land in each user's own iCloud private database, which you cannot read.
-        ///
-        /// Useful only while developing, to see payloads from devices signed in to your
-        /// own Apple Account.
+        /// Puts records in the iCloud private database of the account signed in on the device.
         case `private`
     }
 
@@ -26,7 +21,7 @@ public struct Configuration: Sendable, Equatable {
     ///
     /// `nil` uses the first container in the app's entitlements.
     public var containerIdentifier: String?
-    /// The database records are written to. The default is ``Configuration/Database/public``.
+    /// The database records are written to. The default is ``Configuration/Database/private``.
     public var database: Database
     /// Whether daily MetricKit metric reports are recorded.
     public var collectsMetrics: Bool
@@ -62,7 +57,7 @@ public struct Configuration: Sendable, Equatable {
     /// Creates a configuration. Every parameter matches the property of the same name.
     public init(
         containerIdentifier: String? = nil,
-        database: Database = .public,
+        database: Database = .private,
         collectsMetrics: Bool = true,
         collectsDiagnostics: Bool = true,
         tracksRetention: Bool = true,
@@ -97,7 +92,7 @@ extension Configuration {
     @_disfavoredOverload
     public init(
         containerIdentifier: String? = nil,
-        database: Database = .public,
+        database: Database = .private,
         collectsMetrics: Bool = true,
         collectsDiagnostics: Bool = true,
         tracksRetention: Bool = true,
