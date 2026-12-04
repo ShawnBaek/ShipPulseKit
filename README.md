@@ -2,8 +2,8 @@
 
 Drop-in Swift package that sends your app's MetricKit vitals, hitches, diagnostics and
 anonymous retention to **your own CloudKit container**. There is no server.
-Records default to each user's private database. For cross-user dashboards in
-[ShipPulse](https://github.com/ShawnBaek/ShipPulse), explicitly choose the public database.
+Records go to the container's public database, where
+[ShipPulse](https://github.com/ShawnBaek/ShipPulse) can aggregate them across users.
 
 ShipPulseKit collects Apple's MetricKit reports, marks screens and regions for attribution,
 and records anonymous retention.
@@ -87,13 +87,13 @@ Source: [docs/design/ShipPulseKit-Architecture.sketch](docs/design/ShipPulseKit-
 3. Before your first TestFlight or App Store build, deploy the schema to **Production**
    using **Deploy Schema Changes** in CloudKit Console. This is a one-time setup for
    the app developer per container. App users can record data by signing in to iCloud.
-   The same schema supports both databases. Debug builds write to the
+   Debug builds write to the
    Development environment; TestFlight and App Store builds write to Production. Until the
    schema is in Production, nothing arrives: release builds keep records on the device for up
    to 30 days (at most 500 records), then drop the oldest. In a shared container, Deploy
    ships *every* pending Development change, so check that the diff lists only the
    ShipPulseKit role and record types (plus the `Users` index from step 4, if you added it).
-4. For public database integrations, optionally give your own iCloud user the `ShipPulseAdmin`
+4. Optionally give your own iCloud user the `ShipPulseAdmin`
    role in each environment to manage sampling rates or delete old records. The
    **Security Roles** page defines what the role can do; it doesn't assign it. To assign
    it, open the environment's **Records** page, query `Users` in the public database, and
@@ -145,8 +145,6 @@ without metrics.
 .package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.2.3")
 ```
 
-In the published `0.2.3` release, pass `Configuration(database: .private)` explicitly.
-
 ## 3. Start
 
 **SwiftUI**
@@ -196,17 +194,22 @@ More APIs: [docs/HitchTracking.md](docs/HitchTracking.md).
 
 ```swift
 try ShipPulseKit.start(Configuration(
-    containerIdentifier: "iCloud.com.example.metrics", // default: first container in entitlements
-    database: .public                                  // opt in to cross-user dashboards
+    containerIdentifier: "iCloud.com.example.metrics"
 ))
 ```
 
-The default `.private` scope stores records in each user's own iCloud database. Use
-`.public` when the developer's ShipPulse dashboard needs to aggregate records across users.
+Omit `containerIdentifier` to use the first container in the app's entitlements.
 
 Other options: `collectsMetrics`, `collectsDiagnostics`, `tracksRetention`, `sampling`,
 `diagnosticSampling`, `additionalStateDomains`, `tracksScreensAutomatically`, `maxPendingRecordAge`
 (default 30 days) and `maxPendingRecords` (default 500).
+
+### Upgrading from 0.2.x
+
+Remove the old `database:` argument from `Configuration` calls. The SDK reuses the
+existing CloudKit schema. Older SDKs stored queued records without their database scope.
+Those files stay in the legacy local queue. The public-only SDK starts a fresh queue and
+retention identity for each upgraded installation.
 
 ## CloudKit record examples
 
@@ -228,8 +231,7 @@ contain user data.
 Each install gets a random ID kept in UserDefaults; it is per app, never shared across apps,
 and reset when the app is deleted.
 
-By default, each user's iCloud account owns the records in its private database. When
-explicitly enabled, public database records are readable by clients of the container.
+Public database records are readable by clients of the container.
 CloudKit stamps each record with the creator's container-scoped user record ID
 (`___createdBy`), which links records from one iCloud account. For the privacy label,
 declare *Diagnostics → Performance Data* and *Crash Data*, used for app functionality and

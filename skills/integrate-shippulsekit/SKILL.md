@@ -45,9 +45,8 @@ Collect these facts and show them to the person:
 - **No iCloud yet:** add the iCloud capability with CloudKit and a container. This changes
   signing and the App ID. **Ask** first.
 
-Use the default `database: .private` for each user's own iCloud records. Published builds
-through `0.2.3` need `Configuration(database: .private)` explicitly. Use `.public` when
-the developer wants to opt in to cross-user ShipPulse dashboards.
+ShipPulseKit writes to the container's public database for cross-user ShipPulse
+dashboards. Use `ShipPulseKit.start()` or pass the desired `containerIdentifier`.
 
 List every container that release builds will actually write to, one per bundle ID. Ask
 which ones are in use; unused configurations can be skipped.
@@ -180,8 +179,8 @@ Never run `cktool reset-schema`. Never import into Production.
 ## 7. Production deploy is the person's job
 
 TestFlight and App Store builds require the developer to deploy the record types to
-**Production** once per container. This applies to both database scopes. App users sign in
-to iCloud to write records. Records wait on the device for up to 30 days (500 at most)
+**Production** once per container. App users sign in to iCloud to write records. Records
+wait on the device for up to 30 days (500 at most)
 when the schema is missing.
 
 The person deploys in CloudKit Console: **container → Deploy Schema Changes**. Deploy ships
@@ -196,8 +195,7 @@ Afterwards, confirm with a read-only export of the `production` environment.
 
 ## 8. Optional: the ShipPulseAdmin role
 
-Use this optional role for public database integrations that need to change sampling rates
-(`SPConfig`) or delete old records.
+Use this optional role to change sampling rates (`SPConfig`) or delete old records.
 
 - **Not the Security Roles page:** that page only *defines* what the role may do. Its
   permissions already come from the schema; don't edit or save it.
@@ -211,9 +209,8 @@ Use this optional role for public database integrations that need to change samp
 ## 9. Verify records arrive
 
 - **Retention:** run a debug build on a device or simulator signed in to iCloud. Records go
-  to **Development**. Verify `SPInstall` and `SPActiveDay` with a private database query
-  authenticated as that iCloud account. For an explicit public database integration, query
-  the public database in Console → Records.
+  to **Development**. Query `SPInstall` and `SPActiveDay` in the public database in
+  Console → Records.
 - **Metrics and diagnostics:** these need a physical device.
   - MetricKit delivers reports about once a day, and diagnostics on the next launch.
   - To test sooner, use Xcode's **Debug → Simulate MetricKit Payloads**.

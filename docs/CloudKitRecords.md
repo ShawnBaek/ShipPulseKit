@@ -1,6 +1,6 @@
 # CloudKit record examples
 
-These synthetic examples show the fields ShipPulseKit stores in a `CKRecord`.
+These synthetic examples show the fields ShipPulseKit stores in the public database.
 Timestamps in the record fields are shown in UTC for readability. The three `BYTES`
 fields use placeholders in the record examples, with their decoded JSON below.
 The record types and indexes are defined in [CloudKitSchema.md](CloudKitSchema.md).

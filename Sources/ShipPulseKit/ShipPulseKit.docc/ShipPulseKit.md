@@ -7,8 +7,8 @@ Record every MetricKit metric and diagnostic in your own CloudKit container, wit
 ShipPulseKit measures nothing itself: no frame timers or sampling of the render loop.
 Hitches, hangs, launch time, memory and every other metric come from Apple's daily MetricKit
 reports, broken down by screen. Records are written to disk first and uploaded to your app's
-CloudKit container. The ShipPulse app reads records when the host opts in to the public
-database. There is no server.
+CloudKit container's public database. The ShipPulse app reads those records directly.
+There is no server.
 
 visionOS has no daily metric reports, so it sends diagnostics and retention only. watchOS
 has no MetricKit, so it sends retention only.
@@ -35,10 +35,9 @@ SwiftUI screens use `shipPulseScreen(_:fileID:)`.
 
 ### Records and privacy
 
-Records go to each user's iCloud private database by default. Pass
-``Configuration/Database/public`` explicitly to make records available to a cross-user
-ShipPulse dashboard. Either scope uses the container's schema, which the app developer
-deploys to Production. Records the device can't upload yet stay on disk for
+Records go to the container's public database for cross-user ShipPulse dashboards.
+The app developer deploys the schema to Production. Records the device can't upload yet
+stay on disk for
 ``Configuration/maxPendingRecordAge`` (30 days by default), up to ``Configuration/maxPendingRecords``
 (500).
 

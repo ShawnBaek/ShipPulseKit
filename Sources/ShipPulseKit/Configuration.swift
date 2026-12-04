@@ -9,20 +9,10 @@ import Foundation
 /// try ShipPulseKit.start(.init(containerIdentifier: "iCloud.com.example.metrics"))
 /// ```
 public struct Configuration: Sendable, Equatable {
-    /// Where records are written inside your container.
-    public enum Database: Sendable, Equatable {
-        /// Puts records in the app's public database for opt-in, cross-user dashboards.
-        case `public`
-        /// Puts records in the iCloud private database of the account signed in on the device.
-        case `private`
-    }
-
     /// The iCloud container identifier, for example `iCloud.com.example.app`.
     ///
     /// `nil` uses the first container in the app's entitlements.
     public var containerIdentifier: String?
-    /// The database records are written to. The default is ``Configuration/Database/private``.
-    public var database: Database
     /// Whether daily MetricKit metric reports are recorded.
     public var collectsMetrics: Bool
     /// Whether MetricKit diagnostics (crashes, hangs, exceptions) are recorded.
@@ -57,7 +47,6 @@ public struct Configuration: Sendable, Equatable {
     /// Creates a configuration. Every parameter matches the property of the same name.
     public init(
         containerIdentifier: String? = nil,
-        database: Database = .private,
         collectsMetrics: Bool = true,
         collectsDiagnostics: Bool = true,
         tracksRetention: Bool = true,
@@ -69,7 +58,6 @@ public struct Configuration: Sendable, Equatable {
         maxPendingRecords: Int = 500
     ) {
         self.containerIdentifier = containerIdentifier
-        self.database = database
         self.collectsMetrics = collectsMetrics
         self.collectsDiagnostics = collectsDiagnostics
         self.tracksRetention = tracksRetention
@@ -92,7 +80,6 @@ extension Configuration {
     @_disfavoredOverload
     public init(
         containerIdentifier: String? = nil,
-        database: Database = .private,
         collectsMetrics: Bool = true,
         collectsDiagnostics: Bool = true,
         tracksRetention: Bool = true,
@@ -105,7 +92,6 @@ extension Configuration {
     ) {
         self.init(
             containerIdentifier: containerIdentifier,
-            database: database,
             collectsMetrics: collectsMetrics,
             collectsDiagnostics: collectsDiagnostics,
             tracksRetention: tracksRetention,
