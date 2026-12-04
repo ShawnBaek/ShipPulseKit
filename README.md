@@ -5,15 +5,11 @@ anonymous retention to **your own CloudKit container**. There is no server.
 Records default to each user's private database. For cross-user dashboards in
 [ShipPulse](https://github.com/ShawnBaek/ShipPulse), explicitly choose the public database.
 
-**Pure MetricKit approach.** Every vital, including hitches, launch time, hangs and memory,
-is measured by Apple's MetricKit, not by the SDK. ShipPulseKit adds no frame timers or
-measurements of its own, so its numbers match Xcode Organizer. The SDK only forwards
-MetricKit reports, marks screens and regions for MetricKit to attribute, and records
-anonymous retention.
+ShipPulseKit collects Apple's MetricKit reports, marks screens and regions for attribution,
+and records anonymous retention.
 
-Requires iOS, macOS, watchOS or visionOS 27+. Test on a physical device; MetricKit doesn't
-report in the Simulator. visionOS has no daily metric reports, so it sends diagnostics and
-retention only. watchOS has no MetricKit, so it sends retention only.
+Requires iOS, iPadOS, macOS, watchOS or visionOS 27+. Use a physical device to verify
+MetricKit delivery.
 
 MetricKit is weak-linked, so an OS seed that lacks part of its Swift API can't crash your app
 at launch. There, `start()` does nothing and the other APIs have no effect. You don't need a
@@ -25,6 +21,39 @@ missing symbol, your own reference still has to be weak-linked.
 that folder into your project's agent skills (for Claude Code, `.claude/skills/`). It walks
 the agent through choosing the container, starting the SDK, installing the CloudKit schema
 safely, and checking that records arrive.
+
+## MetricKit coverage
+
+✅ means the SDK maps the Swift MetricKit result when the OS delivers it. Xcode 27.2's
+iOS SDK defines 30 metric cases and six diagnostic cases.
+
+| Status | Category | Apple MetricKit results |
+| --- | --- | --- |
+| ✅ | Launch and responsiveness | `timeToFirstDraw`, `optimizedTimeToFirstDraw`, `extendedLaunch`, `applicationResumeTime`, `hangTime`, `hitchTime` |
+| ✅ | Termination and signposts | `foregroundTermination`, `backgroundTermination`, `signpostInterval` |
+| ✅ | Activity and location | `totalForegroundTime`, `totalBackgroundTime`, `totalBackgroundAudioTime`, `totalBackgroundLocationTime`, `locationActivityTime` |
+| ✅ | CPU, GPU, and memory | `cpuTime`, `cpuInstructionsCount`, `gpuTime`, `peakMemory`, `suspendedMemory` |
+| ✅ | Network | `totalWiFiUpload`, `totalWiFiDownload`, `totalCellularUpload`, `totalCellularDownload`, `cellularConditionTime` |
+| ✅ | Disk | `logicalDiskWrites`, `totalFileCount`, `totalFileSize`, `totalDiskSpaceCapacity` |
+| ✅ | Display and Metal | `pixelLuminance`, `metalFrameRate` |
+| ✅ | Diagnostics | `crash`, `hang`, `appLaunch`, `cpuException`, `diskWriteException`, `memoryException` |
+
+| Platform | Metrics | Diagnostics | Install and active-day records |
+| --- | --- | --- | --- |
+| iOS / iPadOS | ✅ 30 | ✅ 6 | ✅ |
+| macOS | ✅ 16 | ✅ 5 | ✅ |
+| visionOS | ❌ | ✅ 4 | ✅ |
+| watchOS | ❌ | ❌ | ✅ |
+
+- ⚠️ **Payload only.** Additional interval entries are kept in the raw metric report when
+  available. Crash details such as `exceptionCode` and call stacks are stored in the
+  redacted diagnostic payload. The structured metric summary covers full-day and per-state
+  values, and CloudKit exposes selected diagnostic fields for queries.
+- ❌ **Unsupported.** The SDK does not collect through legacy `MXMetricManager`. Apple
+  removed the standalone `scrollHitchTime` result from the Swift API. The SDK marks scroll
+  regions with signposts for hitch attribution.
+
+[Apple MetricKit reference](https://developer.apple.com/documentation/metrickit)
 
 ## Architecture
 
@@ -82,11 +111,11 @@ The container schema defines one role and five record types.
 
 | Record type | One record per | Key fields |
 | --- | --- | --- |
-| `SPMetricSummary` | install and MetricKit report (about a day) | Queryable: `bundleID`, `build`, `device`, `timeBegin`, `isTestFlight`. Payload: `summary` (every metric) and `report` (raw MetricKit JSON), both zlib |
-| `SPDiagnosticPayload` | crash, hang, launch, CPU, disk-write or memory diagnostic | Queryable: `kind`, `durationMs`, `terminationCategory`, `signal`, `exceptionType`. Payload: `payload` (call stacks, zlib JSON) |
-| `SPInstall` | install | `installID`, `firstLaunch`: the denominator for retention |
-| `SPActiveDay` | install and UTC day the app was opened | `day`, `daysSinceInstall`: the numerator for retention |
-| `SPConfig` | app | `sampleRate`, `diagnosticSampleRate`, which the SDK reads once a day |
+| `SPMetricSummary` | Install and MetricKit report window | Full-day and per-state `summary`, plus the raw `report` when available |
+| `SPDiagnosticPayload` | Diagnostic | `kind`, selected queryable fields, and a redacted `payload` with call stacks |
+| `SPInstall` | Install | `installID` and `firstLaunch` for retention cohorts |
+| `SPActiveDay` | Install and UTC active day | `day` and `daysSinceInstall` for retention |
+| `SPConfig` | App | Optional `sampleRate` and `diagnosticSampleRate` |
 
 The four SDK types also carry `bundleID`, `appVersion`, `build`, `osVersion`, `device` and
 `sampleRate`.
@@ -143,8 +172,8 @@ func application(_ application: UIApplication,
 }
 ```
 
-That's all you need. Every MetricKit metric and diagnostic is collected, along with
-retention. UIKit screens are tracked automatically: ShipPulseKit swizzles
+Starting the SDK enables the platform's supported collection. For automatic UIKit screen
+tracking, ShipPulseKit swizzles
 `UIViewController.viewDidAppear(_:)` to report each content view controller's class name.
 Turn it off with `Configuration(tracksScreensAutomatically: false)`.
 
@@ -181,7 +210,8 @@ Other options: `collectsMetrics`, `collectsDiagnostics`, `tracksRetention`, `sam
 
 ## Data format
 
-Each device sends one `SPMetricSummary` per day. Its `summary` field is zlib-compressed JSON:
+The SDK queues one `SPMetricSummary` per install and delivered report window.
+Its `summary` field is zlib-compressed JSON.
 
 ```json
 {
