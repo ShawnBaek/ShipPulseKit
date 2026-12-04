@@ -105,6 +105,24 @@ If automatic signing fails with "iCloud Container … is not available", the App
 be linked to a container that no longer exists on your team. Remove the iCloud capability
 from the App ID in the developer portal and add it back to clear the stale link.
 
+### SwiftPM schema automation
+
+Adding the Swift package installs the SDK. Run the one-time schema setup above for each
+container that needs ShipPulseKit's record types. Reuse an existing deployment.
+
+A SwiftPM command plugin could prepare the schema in one developer-invoked action in Xcode:
+
+1. Export the container's Development schema with `cktool` and a CloudKit management token.
+2. Merge the SDK's `.ckdb` fragment while preserving the container's existing definitions.
+3. Validate the merged file and show the changes for review.
+
+Apply the reviewed file explicitly to Development, then deploy to Production in CloudKit
+Console. The current package provides the schema fragment and
+[manual setup steps](docs/CloudKitSchema.md#installing-the-schema).
+
+[SwiftPM command plugins](https://docs.swift.org/main/documentation/packagemanagerdocs/writingcommandplugin/) ·
+[Apple cktool guide](https://developer.apple.com/icloud/ck-tool/)
+
 ### What the schema adds
 
 The container schema defines one role and five record types.
