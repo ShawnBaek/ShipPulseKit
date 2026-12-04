@@ -1,7 +1,7 @@
 # CloudKit schema
 
 ShipPulseKit writes to the **public database of a container you own**. The ShipPulse app
-reads the same records. There is no ShipPulse server.
+reads data across users from that database. There is no ShipPulse server.
 
 The schema source is [`CloudKit/ShipPulseKit.ckdb`](../CloudKit/ShipPulseKit.ckdb).
 
@@ -29,7 +29,7 @@ Retries and redelivered payloads overwrite the existing record instead of duplic
 - `install-<installID>`
 - `active-<installID>-<yyyy-MM-dd>`
 
-## How ShipPulse reads it
+## How ShipPulse reads public records
 
 | Question | Query |
 | --- | --- |
@@ -48,12 +48,12 @@ Fields used in filters are `QUERYABLE`, and fields used for ordering are `SORTAB
 Each install sends about one `SPMetricSummary` (a few KB compressed) and one `SPActiveDay`
 per day.
 
-For large apps, ShipPulse writes `SPConfig.sampleRate` so that the largest device-model
-group keeps about 300 reporting installs (`Sampling.recommendedRate`). Sampling is
+ShipPulse writes `SPConfig.sampleRate` so that the largest device-model group keeps about
+300 reporting installs (`Sampling.recommendedRate`). Sampling is
 deterministic per install, so the same devices keep reporting and cohorts stay intact.
-Small apps keep `sampleRate = 1`, which means every install reports.
+Without a sampling configuration, `sampleRate` defaults to 1, which means every install reports.
 
-## Permissions
+## Public database permissions
 
 | Role | Grant | Why |
 | --- | --- | --- |
@@ -69,6 +69,9 @@ Swift `MetricManager` (async report streams) and StateReporting for per-screen a
 watchOS has no MetricKit, so it sends only retention records.
 
 ## Installing the schema
+
+Once the required record types and fields are deployed in Production, signed-in app users
+can write records to the public database.
 
 `cktool import-schema` **replaces** the environment's whole schema, so merge first:
 
@@ -96,11 +99,11 @@ Then:
    Development change, so in a container your app already uses, check that the diff lists
    only the ShipPulseKit role and record types (plus the `Users` index from step 2, if you
    added it).
-2. Optional: assign `ShipPulseAdmin` to your iCloud user in each environment. You need it
-   only to change `SPConfig` or delete old records. The **Security Roles** page only
-   defines the role. To assign it, open **Records**, query `Users` in the public database
-   and add the role to your user record. The query needs a queryable `recordName` index
-   on `Users`, which the default schema lacks: add it in Development and deploy it.
+2. Optionally assign `ShipPulseAdmin` to your iCloud user in each environment to change
+   `SPConfig` or delete old records. To assign it, open
+   **Records**, query `Users` in the public database and add the role to your user record.
+   The query needs a queryable `recordName` index on `Users`. Add it in Development and
+   deploy it if needed.
 
 ## Privacy
 

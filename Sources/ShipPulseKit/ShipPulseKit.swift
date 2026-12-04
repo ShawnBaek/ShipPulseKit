@@ -34,7 +34,7 @@ public enum ShipPulseKit {
     /// code. The app needs no check of its own.
     ///
     /// - Parameter configuration: Where records go and what is collected. The default
-    ///   writes everything to the public database of the first container in the app's
+    ///   writes to the public database of the first container in the app's
     ///   entitlements.
     /// - Throws: ``ShipPulseKitError`` with code ``ShipPulseKitError/Code/iCloudContainerUnavailable``
     ///   when the app has no usable iCloud container, or

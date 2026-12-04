@@ -2,18 +2,14 @@
 
 Drop-in Swift package that sends your app's MetricKit vitals, hitches, diagnostics and
 anonymous retention to **your own CloudKit container**. There is no server.
-[ShipPulse](https://github.com/ShawnBaek/ShipPulse) reads them, even for apps too small for
-App Store Connect analytics.
+Records go to the container's public database, where
+[ShipPulse](https://github.com/ShawnBaek/ShipPulse) can aggregate them across users.
 
-**Pure MetricKit approach.** Every vital, including hitches, launch time, hangs and memory,
-is measured by Apple's MetricKit, not by the SDK. ShipPulseKit adds no frame timers or
-measurements of its own, so its numbers match Xcode Organizer. The SDK only forwards
-MetricKit reports, marks screens and regions for MetricKit to attribute, and records
-anonymous retention.
+ShipPulseKit collects Apple's MetricKit reports, marks screens and regions for attribution,
+and records anonymous retention.
 
-Requires iOS, macOS, watchOS or visionOS 27+. Test on a physical device; MetricKit doesn't
-report in the Simulator. visionOS has no daily metric reports, so it sends diagnostics and
-retention only. watchOS has no MetricKit, so it sends retention only.
+Requires iOS, iPadOS, macOS, watchOS or visionOS 27+. Use a physical device to verify
+MetricKit delivery.
 
 MetricKit is weak-linked, so an OS seed that lacks part of its Swift API can't crash your app
 at launch. There, `start()` does nothing and the other APIs have no effect. You don't need a
@@ -25,6 +21,39 @@ missing symbol, your own reference still has to be weak-linked.
 that folder into your project's agent skills (for Claude Code, `.claude/skills/`). It walks
 the agent through choosing the container, starting the SDK, installing the CloudKit schema
 safely, and checking that records arrive.
+
+## MetricKit coverage
+
+✅ means the SDK maps the Swift MetricKit result when the OS delivers it. Xcode 27.2's
+iOS SDK defines 30 metric cases and six diagnostic cases.
+
+| Status | Record | Category | Apple MetricKit results |
+| --- | --- | --- | --- |
+| ✅ | `SPMetricSummary` | Launch and responsiveness | `timeToFirstDraw`, `optimizedTimeToFirstDraw`, `extendedLaunch`, `applicationResumeTime`, `hangTime`, `hitchTime` |
+| ✅ | `SPMetricSummary` | Termination and signposts | `foregroundTermination`, `backgroundTermination`, `signpostInterval` |
+| ✅ | `SPMetricSummary` | Activity and location | `totalForegroundTime`, `totalBackgroundTime`, `totalBackgroundAudioTime`, `totalBackgroundLocationTime`, `locationActivityTime` |
+| ✅ | `SPMetricSummary` | CPU, GPU, and memory | `cpuTime`, `cpuInstructionsCount`, `gpuTime`, `peakMemory`, `suspendedMemory` |
+| ✅ | `SPMetricSummary` | Network | `totalWiFiUpload`, `totalWiFiDownload`, `totalCellularUpload`, `totalCellularDownload`, `cellularConditionTime` |
+| ✅ | `SPMetricSummary` | Disk | `logicalDiskWrites`, `totalFileCount`, `totalFileSize`, `totalDiskSpaceCapacity` |
+| ✅ | `SPMetricSummary` | Display and Metal | `pixelLuminance`, `metalFrameRate` |
+| ✅ | `SPDiagnosticPayload` | Diagnostics | `crash`, `hang`, `appLaunch`, `cpuException`, `diskWriteException`, `memoryException` |
+
+| Platform | Metrics | Diagnostics | Install and active-day records |
+| --- | --- | --- | --- |
+| iOS / iPadOS | ✅ 30 | ✅ 6 | ✅ |
+| macOS | ✅ 16 | ✅ 5 | ✅ |
+| visionOS | ❌ | ✅ 4 | ✅ |
+| watchOS | ❌ | ❌ | ✅ |
+
+- ⚠️ **Payload only.** Additional interval entries are kept in the raw metric report when
+  available. Crash details such as `exceptionCode` and call stacks are stored in the
+  redacted diagnostic payload. The structured metric summary covers full-day and per-state
+  values, and CloudKit exposes selected diagnostic fields for queries.
+- ❌ **Unsupported.** The SDK does not collect through legacy `MXMetricManager`. Apple
+  removed the standalone `scrollHitchTime` result from the Swift API. The SDK marks scroll
+  regions with signposts for hitch attribution.
+
+[Apple MetricKit reference](https://developer.apple.com/documentation/metrickit)
 
 ## Architecture
 
@@ -40,30 +69,32 @@ Source: [docs/design/ShipPulseKit-Architecture.sketch](docs/design/ShipPulseKit-
 
 ## 1. Enable CloudKit
 
-1. Pick a container. **The container your app already uses is fine.** ShipPulseKit only adds
-   `SP`-prefixed record types to the public database (the default). It doesn't touch your
-   record types, your records or your private database, so Core Data or SwiftData sync keeps working.
-   - **Your app already has iCloud with CloudKit:** there is nothing to configure. Call
-     `start()` without arguments and the SDK uses the first container in your entitlements.
+1. Pick a container. **The container your app already uses is fine.** ShipPulseKit writes
+   `SP`-prefixed record types alongside the app's own records.
+   - **Your app already has iCloud with CloudKit:** call `start()` without arguments to use
+     the first container in your entitlements.
    - **You want a separate container** (to keep metrics apart, or because the first
      container in your entitlements isn't the one you want): in Xcode, open
      **Signing & Capabilities → + iCloud**, check **CloudKit** and add it, on every
      platform target that runs the SDK. Then pass it to
      `Configuration(containerIdentifier:)`.
-2. Import [`CloudKit/ShipPulseKit.ckdb`](CloudKit/ShipPulseKit.ckdb) into the
+2. If the ShipPulseKit schema is already present in the container, reuse it. Otherwise import
+   [`CloudKit/ShipPulseKit.ckdb`](CloudKit/ShipPulseKit.ckdb) into the
    **Development** environment with `xcrun cktool import-schema`. Import **replaces** the
    environment's whole schema, so export the current schema and merge the file into it
    first. That keeps your existing record types and the default `Users` type. The commands are in
    [docs/CloudKitSchema.md](docs/CloudKitSchema.md#installing-the-schema).
-3. Before your first TestFlight or App Store build, deploy the schema to **Production**:
-   CloudKit Console → your container → **Deploy Schema Changes**. Debug builds write to the
+3. Before your first TestFlight or App Store build, deploy the schema to **Production**
+   using **Deploy Schema Changes** in CloudKit Console. This is a one-time setup for
+   the app developer per container. App users can record data by signing in to iCloud.
+   Debug builds write to the
    Development environment; TestFlight and App Store builds write to Production. Until the
    schema is in Production, nothing arrives: release builds keep records on the device for up
    to 30 days (at most 500 records), then drop the oldest. In a shared container, Deploy
    ships *every* pending Development change, so check that the diff lists only the
    ShipPulseKit role and record types (plus the `Users` index from step 4, if you added it).
-4. Optional: give your own iCloud user the `ShipPulseAdmin` role, in each environment. You only need it to change
-   sampling rates or delete old records; collecting and reading work without it. The
+4. Optionally give your own iCloud user the `ShipPulseAdmin`
+   role in each environment to manage sampling rates or delete old records. The
    **Security Roles** page defines what the role can do; it doesn't assign it. To assign
    it, open the environment's **Records** page, query `Users` in the public database, and
    add the role to your user record. If that query fails, `Users` has no queryable
@@ -74,22 +105,40 @@ If automatic signing fails with "iCloud Container … is not available", the App
 be linked to a container that no longer exists on your team. Remove the iCloud capability
 from the App ID in the developer portal and add it back to clear the stale link.
 
+### SwiftPM schema automation
+
+Adding the Swift package installs the SDK. Run the one-time schema setup above for each
+container that needs ShipPulseKit's record types. Reuse an existing deployment.
+
+A SwiftPM command plugin could prepare the schema in one developer-invoked action in Xcode:
+
+1. Export the container's Development schema with `cktool` and a CloudKit management token.
+2. Merge the SDK's `.ckdb` fragment while preserving the container's existing definitions.
+3. Validate the merged file and show the changes for review.
+
+Apply the reviewed file explicitly to Development, then deploy to Production in CloudKit
+Console. The current package provides the schema fragment and
+[manual setup steps](docs/CloudKitSchema.md#installing-the-schema).
+
+[SwiftPM command plugins](https://docs.swift.org/main/documentation/packagemanagerdocs/writingcommandplugin/) ·
+[Apple cktool guide](https://developer.apple.com/icloud/ck-tool/)
+
 ### What the schema adds
 
-One role and five record types, all in the container's **public** database.
+The container schema defines one role and five record types.
 
 | Record type | One record per | Key fields |
 | --- | --- | --- |
-| `SPMetricSummary` | install and MetricKit report (about a day) | Queryable: `bundleID`, `build`, `device`, `timeBegin`, `isTestFlight`. Payload: `summary` (every metric) and `report` (raw MetricKit JSON), both zlib |
-| `SPDiagnosticPayload` | crash, hang, launch, CPU, disk-write or memory diagnostic | Queryable: `kind`, `durationMs`, `terminationCategory`, `signal`, `exceptionType`. Payload: `payload` (call stacks, zlib JSON) |
-| `SPInstall` | install | `installID`, `firstLaunch`: the denominator for retention |
-| `SPActiveDay` | install and UTC day the app was opened | `day`, `daysSinceInstall`: the numerator for retention |
-| `SPConfig` | app | `sampleRate`, `diagnosticSampleRate`, which the SDK reads once a day |
+| `SPMetricSummary` | Install and MetricKit report window | Full-day and per-state `summary`, plus the raw `report` when available |
+| `SPDiagnosticPayload` | Diagnostic | `kind`, selected queryable fields, and a redacted `payload` with call stacks |
+| `SPInstall` | Install | `installID` and `firstLaunch` for retention cohorts |
+| `SPActiveDay` | Install and UTC active day | `day` and `daysSinceInstall` for retention |
+| `SPConfig` | App | Optional `sampleRate` and `diagnosticSampleRate` |
 
 The four SDK types also carry `bundleID`, `appVersion`, `build`, `osVersion`, `device` and
 `sampleRate`.
 
-Permissions:
+#### Public database permissions
 
 - `_icloud` can **create** records of the four SDK types, so any device signed in to iCloud
   adds its own.
@@ -139,8 +188,8 @@ func application(_ application: UIApplication,
 }
 ```
 
-That's all you need. Every MetricKit metric and diagnostic is collected, along with
-retention. UIKit screens are tracked automatically: ShipPulseKit swizzles
+Starting the SDK enables the platform's supported collection. For automatic UIKit screen
+tracking, ShipPulseKit swizzles
 `UIViewController.viewDidAppear(_:)` to report each content view controller's class name.
 Turn it off with `Configuration(tracksScreensAutomatically: false)`.
 
@@ -163,41 +212,27 @@ More APIs: [docs/HitchTracking.md](docs/HitchTracking.md).
 
 ```swift
 try ShipPulseKit.start(Configuration(
-    containerIdentifier: "iCloud.com.example.metrics", // default: first container in entitlements
-    database: .public                                  // .private = each user's own iCloud
+    containerIdentifier: "iCloud.com.example.metrics"
 ))
 ```
 
-With `.private`, records still go to iCloud, but into each user's own private database, so
-neither you nor the ShipPulse app can read other users' data; dashboards and benchmarks need
-`.public`.
+Omit `containerIdentifier` to use the first container in the app's entitlements.
 
 Other options: `collectsMetrics`, `collectsDiagnostics`, `tracksRetention`, `sampling`,
 `diagnosticSampling`, `additionalStateDomains`, `tracksScreensAutomatically`, `maxPendingRecordAge`
 (default 30 days) and `maxPendingRecords` (default 500).
 
-## Data format
+### Upgrading from 0.2.x
 
-Each device sends one `SPMetricSummary` per day. Its `summary` field is zlib-compressed JSON:
+Remove the old `database:` argument from `Configuration` calls. The SDK reuses the
+existing CloudKit schema. Older SDKs stored queued records without their database scope.
+Those files stay in the legacy local queue. The public-only SDK starts a fresh queue and
+retention identity for each upgraded installation.
 
-```json
-{
-  "schemaVersion": 1,
-  "overall": {
-    "histograms": { "timeToFirstDraw": { "buckets": [{ "start": 0, "end": 500, "count": 41 }] } },
-    "values": { "hitchTime.ratio": 0.0041, "peakMemory.mb": 182.4 },
-    "counts": { "foregroundTermination.watchdog": 0 }
-  },
-  "states": [
-    { "domain": "shippulse.screen", "label": "Feed/FeedView.swift",
-      "metrics": { "values": { "hitchTime.ratio": 0.0072 } } }
-  ]
-}
-```
+## CloudKit record examples
 
-Other record types: `SPDiagnosticPayload` (crash, hang and launch call stacks),
-`SPInstall` and `SPActiveDay` (retention). Full field
-list: [docs/CloudKitSchema.md](docs/CloudKitSchema.md).
+See [CloudKitRecords.md](docs/CloudKitRecords.md) for all five record types, with stored
+field samples and decoded metric and diagnostic payloads.
 
 ## Samples
 
@@ -214,8 +249,7 @@ contain user data.
 Each install gets a random ID kept in UserDefaults; it is per app, never shared across apps,
 and reset when the app is deleted.
 
-By default, records go to your container's public database, readable by any client of that
-container.
+Public database records are readable by clients of the container.
 CloudKit stamps each record with the creator's container-scoped user record ID
 (`___createdBy`), which links records from one iCloud account. For the privacy label,
 declare *Diagnostics → Performance Data* and *Crash Data*, used for app functionality and

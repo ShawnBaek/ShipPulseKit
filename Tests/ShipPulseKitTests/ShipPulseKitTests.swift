@@ -186,7 +186,7 @@ private func temporaryDirectory() -> URL {
         let defaults = try #require(UserDefaults(suiteName: suite))
         let id = await makeContainer(suite: suite).installID()
         #expect(await makeContainer(suite: suite).installID() == id)
-        #expect(defaults.string(forKey: "ShipPulseKit.installID") == id)
+        #expect(defaults.string(forKey: "ShipPulseKit.public.installID") == id)
     }
 
     @Test func retentionStatePersistsUnderTheShippedKeys() async throws {
@@ -195,13 +195,13 @@ private func temporaryDirectory() -> URL {
         let launch = day("2026-11-01T09:00:00Z")
         let first = await makeContainer(suite: suite).updateRetention { RetentionTracker.records(for: $0, at: launch, context: context) }
         #expect(first.count == 2)
-        #expect(defaults.object(forKey: "ShipPulseKit.firstLaunch") as? Date == launch)
-        #expect(defaults.string(forKey: "ShipPulseKit.lastActiveDay") == "2026-11-01")
+        #expect(defaults.object(forKey: "ShipPulseKit.public.firstLaunch") as? Date == launch)
+        #expect(defaults.string(forKey: "ShipPulseKit.public.lastActiveDay") == "2026-11-01")
         let again = await makeContainer(suite: suite).updateRetention { RetentionTracker.records(for: $0, at: launch + 3600, context: context) }
         #expect(again.isEmpty)
     }
 
-    @Test func readsStateWrittenBy010() async throws {
+    @Test func publicStateStartsFreshWhenLegacyStateHasNoDatabaseScope() async throws {
         let suite = freshSuite()
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.set("legacy-id", forKey: "ShipPulseKit.installID")
@@ -210,9 +210,11 @@ private func temporaryDirectory() -> URL {
         defaults.set(0.25, forKey: "ShipPulseKit.sampleRate")
         let container = makeContainer(suite: suite)
         let records = await container.updateRetention { RetentionTracker.records(for: $0, at: day("2026-11-01T09:00:00Z"), context: context) }
-        #expect(records.map(\.recordName) == ["active-legacy-id-2026-11-01"])
-        #expect(records[0].fields[.daysSinceInstall] == .int(31))
-        #expect(await container.sampling().sampleRate == 0.25)
+        #expect(records.map(\.kind) == [.install, .activeDay])
+        #expect(records.first?.fields[.installID] != .string("legacy-id"))
+        #expect(records.last?.fields[.daysSinceInstall] == .int(0))
+        #expect(await container.sampling().sampleRate == nil)
+        #expect(defaults.string(forKey: "ShipPulseKit.installID") == "legacy-id")
     }
 
     @Test func samplingRoundTrips() async {
@@ -238,8 +240,8 @@ private func temporaryDirectory() -> URL {
         #expect(try await container.pending(limit: 10).map(\.recordName) == ["fresh"])
     }
 
-    @Test func defaultDirectoryIsThe010Queue() {
-        #expect(DataContainer.defaultDirectory().path(percentEncoded: false).hasSuffix("Application Support/ShipPulseKit/Queue/"))
+    @Test func defaultDirectoryUsesThePublicQueue() {
+        #expect(DataContainer.defaultDirectory().path(percentEncoded: false).hasSuffix("Application Support/ShipPulseKit/PublicQueue/"))
     }
 }
 

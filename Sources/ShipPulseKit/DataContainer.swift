@@ -23,14 +23,14 @@ actor DataContainer {
     private let encoder = JSONEncoder()
     private let decoder = JSONDecoder()
 
-    /// UserDefaults keys. The names are shipped in 0.1.0, so they never change.
+    /// Public database state. Legacy versions shared one set of keys across database scopes.
     private enum Key {
-        static let installID = "ShipPulseKit.installID"
-        static let firstLaunch = "ShipPulseKit.firstLaunch"
-        static let lastActiveDay = "ShipPulseKit.lastActiveDay"
-        static let sampleRate = "ShipPulseKit.sampleRate"
-        static let diagnosticSampleRate = "ShipPulseKit.diagnosticSampleRate"
-        static let configFetchedAt = "ShipPulseKit.configFetchedAt"
+        static let installID = "ShipPulseKit.public.installID"
+        static let firstLaunch = "ShipPulseKit.public.firstLaunch"
+        static let lastActiveDay = "ShipPulseKit.public.lastActiveDay"
+        static let sampleRate = "ShipPulseKit.public.sampleRate"
+        static let diagnosticSampleRate = "ShipPulseKit.public.diagnosticSampleRate"
+        static let configFetchedAt = "ShipPulseKit.public.configFetchedAt"
     }
 
     /// Creates a container.
@@ -61,11 +61,11 @@ actor DataContainer {
         self.defaults = defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
 
-    /// `Application Support/ShipPulseKit/Queue`, the directory 0.1.0 already writes to, so
-    /// records queued before an update still upload.
+    /// A queue for public records. Files in the legacy queue may have been intended for
+    /// either database scope, so they stay in their original directory.
     static func defaultDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return base.appending(path: "ShipPulseKit/Queue", directoryHint: .isDirectory)
+        return base.appending(path: "ShipPulseKit/PublicQueue", directoryHint: .isDirectory)
     }
 
     // MARK: Install and retention state

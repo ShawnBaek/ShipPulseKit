@@ -31,7 +31,7 @@ protocol RecordUploading: Sendable {
     func fetchSamplingConfig(bundleID: String) async -> RemoteSamplingConfig?
 }
 
-/// Saves records to the public or private database of the app's CloudKit container.
+/// Saves records to the public database of the app's CloudKit container.
 struct CloudKitUploader: RecordUploading {
     private let container: CKContainer
     private let database: CKDatabase
@@ -44,7 +44,7 @@ struct CloudKitUploader: RecordUploading {
     /// CloudKit raises for any other reason.
     ///
     /// - Parameters:
-    ///   - configuration: Supplies the container identifier and database.
+    ///   - configuration: Supplies the container identifier.
     ///   - entitlements: The app's entitlements, or `nil` when it has none. Tests pass their own.
     /// - Throws: ``ShipPulseKitError`` with code ``ShipPulseKitError/Code/iCloudContainerUnavailable``.
     init(
@@ -71,7 +71,7 @@ struct CloudKitUploader: RecordUploading {
             )
         }
         self.container = container
-        self.database = configuration.database == .public ? container.publicCloudDatabase : container.privateCloudDatabase
+        self.database = container.publicCloudDatabase
     }
 
     /// Whether the device is signed in to iCloud.

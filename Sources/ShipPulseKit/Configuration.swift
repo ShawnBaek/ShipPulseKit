@@ -9,25 +9,10 @@ import Foundation
 /// try ShipPulseKit.start(.init(containerIdentifier: "iCloud.com.example.metrics"))
 /// ```
 public struct Configuration: Sendable, Equatable {
-    /// Where records are written inside your container.
-    public enum Database: Sendable, Equatable {
-        /// Records from every user's device land in your container.
-        ///
-        /// This is what the ShipPulse app reads; use it in production.
-        case `public`
-        /// Records land in each user's own iCloud private database, which you cannot read.
-        ///
-        /// Useful only while developing, to see payloads from devices signed in to your
-        /// own Apple Account.
-        case `private`
-    }
-
     /// The iCloud container identifier, for example `iCloud.com.example.app`.
     ///
     /// `nil` uses the first container in the app's entitlements.
     public var containerIdentifier: String?
-    /// The database records are written to. The default is ``Configuration/Database/public``.
-    public var database: Database
     /// Whether daily MetricKit metric reports are recorded.
     public var collectsMetrics: Bool
     /// Whether MetricKit diagnostics (crashes, hangs, exceptions) are recorded.
@@ -62,7 +47,6 @@ public struct Configuration: Sendable, Equatable {
     /// Creates a configuration. Every parameter matches the property of the same name.
     public init(
         containerIdentifier: String? = nil,
-        database: Database = .public,
         collectsMetrics: Bool = true,
         collectsDiagnostics: Bool = true,
         tracksRetention: Bool = true,
@@ -74,7 +58,6 @@ public struct Configuration: Sendable, Equatable {
         maxPendingRecords: Int = 500
     ) {
         self.containerIdentifier = containerIdentifier
-        self.database = database
         self.collectsMetrics = collectsMetrics
         self.collectsDiagnostics = collectsDiagnostics
         self.tracksRetention = tracksRetention
@@ -97,7 +80,6 @@ extension Configuration {
     @_disfavoredOverload
     public init(
         containerIdentifier: String? = nil,
-        database: Database = .public,
         collectsMetrics: Bool = true,
         collectsDiagnostics: Bool = true,
         tracksRetention: Bool = true,
@@ -110,7 +92,6 @@ extension Configuration {
     ) {
         self.init(
             containerIdentifier: containerIdentifier,
-            database: database,
             collectsMetrics: collectsMetrics,
             collectsDiagnostics: collectsDiagnostics,
             tracksRetention: tracksRetention,

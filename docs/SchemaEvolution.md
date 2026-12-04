@@ -64,9 +64,11 @@ schema to Production before shipping this version."**
 - **Pending records** (the JSON files `DataContainer` keeps until upload) may have been written
   by an older SDK version. `PendingRecord` decoding must tolerate older shapes: new properties
   are optional or have defaults. Add a test with an old fixture when the shape changes.
-- **UserDefaults keys** never change name; see `DataContainer`.
-- **The pending-record directory** stays `Application Support/ShipPulseKit/Queue`, so records
-  queued before an update still upload.
+- **Public database state** uses the `ShipPulseKit.public.*` UserDefaults keys and
+  `Application Support/ShipPulseKit/PublicQueue`. Keep both stable across future updates.
+- **Legacy data** stays in its original location. The legacy queue and retention state
+  carried no database scope. The public-only SDK starts a fresh installation identity and
+  queue to protect records that were originally collected for the private database.
 
 ## 6. Release checklist for a schema change
 
