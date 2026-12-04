@@ -27,16 +27,16 @@ safely, and checking that records arrive.
 ✅ means the SDK maps the Swift MetricKit result when the OS delivers it. Xcode 27.2's
 iOS SDK defines 30 metric cases and six diagnostic cases.
 
-| Status | Category | Apple MetricKit results |
-| --- | --- | --- |
-| ✅ | Launch and responsiveness | `timeToFirstDraw`, `optimizedTimeToFirstDraw`, `extendedLaunch`, `applicationResumeTime`, `hangTime`, `hitchTime` |
-| ✅ | Termination and signposts | `foregroundTermination`, `backgroundTermination`, `signpostInterval` |
-| ✅ | Activity and location | `totalForegroundTime`, `totalBackgroundTime`, `totalBackgroundAudioTime`, `totalBackgroundLocationTime`, `locationActivityTime` |
-| ✅ | CPU, GPU, and memory | `cpuTime`, `cpuInstructionsCount`, `gpuTime`, `peakMemory`, `suspendedMemory` |
-| ✅ | Network | `totalWiFiUpload`, `totalWiFiDownload`, `totalCellularUpload`, `totalCellularDownload`, `cellularConditionTime` |
-| ✅ | Disk | `logicalDiskWrites`, `totalFileCount`, `totalFileSize`, `totalDiskSpaceCapacity` |
-| ✅ | Display and Metal | `pixelLuminance`, `metalFrameRate` |
-| ✅ | Diagnostics | `crash`, `hang`, `appLaunch`, `cpuException`, `diskWriteException`, `memoryException` |
+| Status | Record | Category | Apple MetricKit results |
+| --- | --- | --- | --- |
+| ✅ | `SPMetricSummary` | Launch and responsiveness | `timeToFirstDraw`, `optimizedTimeToFirstDraw`, `extendedLaunch`, `applicationResumeTime`, `hangTime`, `hitchTime` |
+| ✅ | `SPMetricSummary` | Termination and signposts | `foregroundTermination`, `backgroundTermination`, `signpostInterval` |
+| ✅ | `SPMetricSummary` | Activity and location | `totalForegroundTime`, `totalBackgroundTime`, `totalBackgroundAudioTime`, `totalBackgroundLocationTime`, `locationActivityTime` |
+| ✅ | `SPMetricSummary` | CPU, GPU, and memory | `cpuTime`, `cpuInstructionsCount`, `gpuTime`, `peakMemory`, `suspendedMemory` |
+| ✅ | `SPMetricSummary` | Network | `totalWiFiUpload`, `totalWiFiDownload`, `totalCellularUpload`, `totalCellularDownload`, `cellularConditionTime` |
+| ✅ | `SPMetricSummary` | Disk | `logicalDiskWrites`, `totalFileCount`, `totalFileSize`, `totalDiskSpaceCapacity` |
+| ✅ | `SPMetricSummary` | Display and Metal | `pixelLuminance`, `metalFrameRate` |
+| ✅ | `SPDiagnosticPayload` | Diagnostics | `crash`, `hang`, `appLaunch`, `cpuException`, `diskWriteException`, `memoryException` |
 
 | Platform | Metrics | Diagnostics | Install and active-day records |
 | --- | --- | --- | --- |
