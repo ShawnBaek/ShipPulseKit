@@ -208,29 +208,10 @@ Other options: `collectsMetrics`, `collectsDiagnostics`, `tracksRetention`, `sam
 `diagnosticSampling`, `additionalStateDomains`, `tracksScreensAutomatically`, `maxPendingRecordAge`
 (default 30 days) and `maxPendingRecords` (default 500).
 
-## Data format
+## CloudKit record examples
 
-The SDK queues one `SPMetricSummary` per install and delivered report window.
-Its `summary` field is zlib-compressed JSON.
-
-```json
-{
-  "schemaVersion": 1,
-  "overall": {
-    "histograms": { "timeToFirstDraw": { "buckets": [{ "start": 0, "end": 500, "count": 41 }] } },
-    "values": { "hitchTime.ratio": 0.0041, "peakMemory.mb": 182.4 },
-    "counts": { "foregroundTermination.watchdog": 0 }
-  },
-  "states": [
-    { "domain": "shippulse.screen", "label": "Feed/FeedView.swift",
-      "metrics": { "values": { "hitchTime.ratio": 0.0072 } } }
-  ]
-}
-```
-
-Other record types: `SPDiagnosticPayload` (crash, hang and launch call stacks),
-`SPInstall` and `SPActiveDay` (retention). Full field
-list: [docs/CloudKitSchema.md](docs/CloudKitSchema.md).
+See [CloudKitRecords.md](docs/CloudKitRecords.md) for all five record types, with stored
+field samples and decoded metric and diagnostic payloads.
 
 ## Samples
 
