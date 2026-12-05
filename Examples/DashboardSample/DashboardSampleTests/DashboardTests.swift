@@ -6,6 +6,31 @@ import Testing
 struct DashboardTests {
     private let day = Date(timeIntervalSince1970: 1_735_689_600)
 
+    @Test func chartSelectionSnapsToTheNearestUTCMidnight() {
+        #expect(DashboardMetrics.nearestChartDay(to: day.addingTimeInterval(-1)) == day)
+        #expect(DashboardMetrics.nearestChartDay(to: day.addingTimeInterval(43_199)) == day)
+        #expect(DashboardMetrics.nearestChartDay(to: day.addingTimeInterval(43_200)) == day.addingTimeInterval(86_400))
+    }
+
+    @Test func validatesCountTotalsPerApplicationAndScreen() throws {
+        func row(_ id: String, app: String, screen: String, count: Int) -> MetricReportRow {
+            let buckets = [Histogram.Bucket(start: 0, end: 10, count: count)]
+            let metrics = MetricSummary(histograms: [.hangTime: Histogram(buckets: buckets)])
+            let state = StateSummary(domain: Schema.screenDomain, label: screen, durationSeconds: 1, metrics: metrics)
+            return MetricReportRow(recordName: id, bundleID: app, start: day,
+                                   report: DailyReport(overall: MetricSummary(), states: [state]))
+        }
+        let full = row("1", app: "a", screen: "Feed", count: .max)
+        let other = row("2", app: "b", screen: "Feed", count: 1)
+        let detail = row("3", app: "a", screen: "Detail", count: 1)
+        let valid = try ReportDataset(source: "", rows: [full, full, other, detail]).validatingCounts()
+        #expect(valid.rows.count == 3)
+        let extra = row("4", app: "a", screen: "Feed", count: 1)
+        #expect(throws: DecodingError.self) { try ReportDataset(source: "", rows: [full, extra]).validatingCounts() }
+        let invalid = row("5", app: "a", screen: "Feed", count: -1)
+        #expect(throws: DecodingError.self) { try ReportDataset(source: "", rows: [invalid]).validatingCounts() }
+    }
+
     @Test func mergesLaunchSamplesAndWeightsHitchTimeAcrossReports() throws {
         func row(_ id: String, _ start: Double, _ count: Int, _ animation: Double, _ hitch: Double) -> MetricReportRow {
             let histogram = Histogram(buckets: [.init(start: start, end: start + 10, count: count)])

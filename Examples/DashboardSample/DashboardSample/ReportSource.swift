@@ -26,7 +26,7 @@ enum ReportSource {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let envelope = try JSONDecoder().decode(Export.self, from: Data(contentsOf: url))
-            return ReportDataset(source: url.lastPathComponent, rows: envelope.records.compactMap(\.row))
+            return try ReportDataset(source: url.lastPathComponent, rows: envelope.records.compactMap(\.row)).validatingCounts()
         case .cloud(let id, let bundleID):
             guard Self.signedContainers.contains(id) else { throw ReadError.containerUnavailable }
             let db = CKContainer(identifier: id).publicCloudDatabase
@@ -60,7 +60,7 @@ enum ReportSource {
                 guard let cursor = page.queryCursor else { break }
                 page = try await db.records(continuingMatchFrom: cursor, desiredKeys: keys, resultsLimit: 100)
             }
-            return ReportDataset(source: id, rows: rows)
+            return try ReportDataset(source: id, rows: rows).validatingCounts()
         }
     }
 

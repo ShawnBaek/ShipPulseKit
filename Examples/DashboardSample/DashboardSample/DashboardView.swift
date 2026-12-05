@@ -167,7 +167,8 @@ private struct TrendPanel: View {
     var body: some View {
         let points = self.points
         let selected = selection.flatMap { date in
-            points.first { DashboardMetrics.calendar.isDate($0.id, inSameDayAs: date) }
+            let day = DashboardMetrics.nearestChartDay(to: date)
+            return points.first { $0.id == day }
         }
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -198,7 +199,7 @@ private struct TrendPanel: View {
                 .chartXSelection(value: $selection)
                 .environment(\.timeZone, .gmt)
                 .frame(height: 154)
-                if let point = selected ?? points.last {
+                if let point = selection == nil ? points.last : selected {
                     HStack(spacing: 5) {
                         Image(systemName: "circle.fill").font(.system(size: 7)).foregroundStyle(.blue)
                         Text(point.id, format: .dateTime.month(.abbreviated).day()).environment(\.timeZone, .gmt)

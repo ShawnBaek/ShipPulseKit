@@ -20,6 +20,47 @@ struct ReportDataset: Sendable {
             .values.sorted { $0.start < $1.start }
         applications = Set(self.rows.map(\.bundleID)).sorted()
     }
+
+    func validatingCounts() throws -> Self {
+        struct Group: Hashable {
+            let app: String
+            let screen: String?
+        }
+
+        // A valid all-dates total also bounds every daily or filtered total for the group.
+        var groups: [Group: CountTotals] = [:]
+        for row in rows {
+            try groups[Group(app: row.bundleID, screen: nil), default: CountTotals()].add(row.report.overall)
+            for state in row.report.states where state.domain == Schema.screenDomain {
+                try groups[Group(app: row.bundleID, screen: state.label), default: CountTotals()].add(state.metrics)
+            }
+        }
+        return self
+    }
+}
+
+private struct CountTotals {
+    var histogramCounts: [MetricKey: Int] = [:]
+    var counters: [MetricKey: Int] = [:]
+
+    mutating func add(_ summary: MetricSummary) throws {
+        for (key, histogram) in summary.histograms {
+            for bucket in histogram.buckets {
+                try Self.add(bucket.count, to: &histogramCounts[key, default: 0])
+            }
+        }
+        for (key, count) in summary.counts {
+            try Self.add(count, to: &counters[key, default: 0])
+        }
+    }
+
+    private static func add(_ count: Int, to total: inout Int) throws {
+        let (sum, overflow) = total.addingReportingOverflow(count)
+        guard count >= 0, !overflow else {
+            throw DecodingError.dataCorrupted(.init(codingPath: [], debugDescription: "Metric counts must be nonnegative and their sum must fit in an integer."))
+        }
+        total = sum
+    }
 }
 
 enum ReportRange: String, CaseIterable {
@@ -49,6 +90,10 @@ struct DashboardMetrics {
     let total: GroupAggregate
     let days: [Day]
     let screens: [GroupAggregate]
+
+    static func nearestChartDay(to date: Date) -> Date {
+        calendar.startOfDay(for: date.addingTimeInterval(43_200))
+    }
 
     init(dataset: ReportDataset, app: String, range: ReportRange) {
         let rows = dataset.rows.filter { $0.bundleID == app }
