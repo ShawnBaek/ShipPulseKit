@@ -245,6 +245,12 @@ field samples and decoded metric and diagnostic payloads.
 home list, a photo grid (collection view) and a photo list (table view), each with screen and
 hitch measurement. Open the sample's `.xcodeproj`, set your team, and run it on a device.
 
+Open [DashboardSample](Examples/DashboardSample/DashboardSample.xcodeproj) in Xcode and
+run the **DashboardSample** scheme on **My Mac** (macOS 27+). It opens with synthetic data.
+Use **Open Export** to load a decoded JSON export or **Data source → CloudKit** to read the
+last 30 days from a signed container. The Swift Charts dashboard shows launch p50, peak
+memory, recorded hangs, and animation hitch rates. [Dashboard data sources](Examples/DashboardSample/README.md)
+
 ## Privacy
 
 The SDK sends no IDFA, IDFV or app user data, and makes no network calls outside CloudKit.

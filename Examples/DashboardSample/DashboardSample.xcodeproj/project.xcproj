@@ -1,0 +1,131 @@
+{
+  "default-configuration": "Debug",
+  "configurations": [
+    "Debug",
+    "Release",
+  ],
+  "localizations": {
+    "development": "en",
+    "supported": [
+      "Base",
+    ],
+  },
+  "packages": [
+    {
+      "kind": "local",
+      "path": "../..",
+    },
+  ],
+  "files": [
+    {
+      "kind": "group",
+      "path": "DashboardSample",
+      "children": [
+        { "path": "DashboardSampleApp.swift", "target-membership": [ "DashboardSample/compile-sources" ] },
+        { "path": "DashboardView.swift", "target-membership": [ "DashboardSample/compile-sources" ] },
+        {
+          "path": "DashboardData.swift",
+          "target-membership": [
+            "DashboardSample/compile-sources",
+            "DashboardSampleTests/compile-sources",
+          ],
+        }, {
+          "path": "ReportSource.swift",
+          "target-membership": [
+            "DashboardSample/compile-sources",
+            "DashboardSampleTests/compile-sources",
+          ],
+        }, {
+          "path": "DemoData.swift",
+          "target-membership": [
+            "DashboardSample/compile-sources",
+            "DashboardSampleTests/compile-sources",
+          ],
+        },
+        { "path": "Info.plist" },
+      ],
+    }, {
+      "kind": "group",
+      "path": "DashboardSampleTests",
+      "children": [
+        { "path": "DashboardTests.swift", "target-membership": [ "DashboardSampleTests/compile-sources" ] },
+      ],
+    }, {
+      "kind": "group",
+      "name": "Products",
+      "children": [
+        { "path": "<PRODUCTS>/DashboardSample.app", "id": "41E0AC229FB34BA9ABDD84A5", "index": false },
+        { "path": "<PRODUCTS>/DashboardSampleTests.xctest", "id": "81BCB759CBEC46049BA65D80", "index": false },
+      ],
+    },
+  ],
+  "targets": [
+    {
+      "name": "DashboardSample",
+      "id": "AC119F1B739C41588D7746AA",
+      "product": "Products/DashboardSample.app",
+      "product-type": "application",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+      ],
+      "package-product-members": [
+        {
+          "product-name": "ShipPulseKitCore",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "ENABLE_APP_SANDBOX": "YES",
+        "ENABLE_USER_SELECTED_FILES": "readonly",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "DashboardSample/Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "ShipPulse Dashboard",
+        "INFOPLIST_KEY_LSApplicationCategoryType": "public.app-category.developer-tools",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/../Frameworks",
+          "@loader_path/../Frameworks",
+        ],
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.example.shippulse.dashboard",
+      },
+    }, {
+      "name": "DashboardSampleTests",
+      "id": "2F2BAE3A977F449BB493904F",
+      "product": "Products/DashboardSampleTests.xctest",
+      "product-type": "bundle.unit-test",
+      "build-phases": [
+        "compile-sources",
+        "frameworks",
+      ],
+      "package-product-members": [
+        {
+          "product-name": "ShipPulseKitCore",
+          "build-phase": { "build-phase": "frameworks" },
+        },
+      ],
+      "build-settings": {
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/../Frameworks",
+          "@loader_path/../Frameworks",
+        ],
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.example.shippulse.dashboard.tests",
+      },
+    },
+  ],
+  "build-settings": {
+    "ALWAYS_SEARCH_USER_PATHS": "NO",
+    "CODE_SIGN_STYLE": "Automatic",
+    "MACOSX_DEPLOYMENT_TARGET": "27.0",
+    "ONLY_ACTIVE_ARCH[config=Debug]": "YES",
+    "PRODUCT_NAME": "$(TARGET_NAME)",
+    "SDKROOT": "macosx",
+    "SUPPORTED_PLATFORMS": "macosx",
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "DEBUG",
+    "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
+    "SWIFT_VERSION": "6.0",
+  },
+  "products-group": null,
+}
