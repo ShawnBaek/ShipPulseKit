@@ -19,6 +19,26 @@ All types carry the same context fields: `bundleID`, `appVersion`, `build`, `osV
 | `SPActiveDay` | install × UTC day opened | SDK | `day`, `daysSinceInstall`; numerator for Dn retention |
 | `SPConfig` | app (`config-<bundleID>`) | ShipPulse app | `sampleRate`, `diagnosticSampleRate` the SDK reads once a day |
 
+### Oversized payloads
+
+Most records carry their bytes inline. If CloudKit rejects an individual record for size,
+the SDK retries with the same record ID and these optional asset fields.
+
+| Record type | Inline bytes | Asset containing the same bytes |
+| --- | --- | --- |
+| `SPMetricSummary` | `report` | `reportAsset` |
+| `SPMetricSummary` | `summary` | `summaryAsset` |
+| `SPDiagnosticPayload` | `payload` | `payloadAsset` |
+
+Read the inline field first. When it is absent, fetch the corresponding asset and use the
+same decoder. The SDK moves the raw report first so most dashboard summaries can still
+be read inline. Diagnostics use the same redacted bytes in both representations.
+An unsuccessful save leaves the original in the local queue under its configured age
+and count limits. Other records can continue uploading.
+
+For existing containers, **deploy the schema to Production before shipping this version**.
+Add the fields to the existing record types and update readers to support both forms.
+
 ### Record names are deterministic
 
 Retries and redelivered payloads overwrite the existing record instead of duplicating it.
@@ -78,6 +98,11 @@ can write records to the public database.
 ```bash
 xcrun cktool export-schema --team-id TEAM --container-id iCloud.com.you.app --environment development --output-file current.ckdb
 ```
+
+For a container already using ShipPulseKit, copy `current.ckdb` to `merged.ckdb` and
+add the missing asset fields inside the existing record types. Preserve all other
+declarations, indexes and grants. For a fresh installation with no ShipPulseKit types
+or role, append the complete fragment.
 
 ```bash
 { cat current.ckdb; echo; sed '1d' ShipPulseKit.ckdb; } > merged.ckdb

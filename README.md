@@ -81,15 +81,14 @@ Source: [docs/design/ShipPulseKit-Architecture.sketch](docs/design/ShipPulseKit-
      **Signing & Capabilities → + iCloud**, check **CloudKit** and add it, on every
      platform target that runs the SDK. Then pass it to
      `Configuration(containerIdentifier:)`.
-2. If the ShipPulseKit schema is already present in the container, reuse it. Otherwise import
+2. Check an existing container against the schema shipped with this SDK and add any missing fields. For a new integration, import
    [`CloudKit/ShipPulseKit.ckdb`](CloudKit/ShipPulseKit.ckdb) into the
    **Development** environment with `xcrun cktool import-schema`. Import **replaces** the
    environment's whole schema, so export the current schema and merge the file into it
    first. That keeps your existing record types and the default `Users` type. The commands are in
    [docs/CloudKitSchema.md](docs/CloudKitSchema.md#installing-the-schema).
 3. Before your first TestFlight or App Store build, deploy the schema to **Production**
-   using **Deploy Schema Changes** in CloudKit Console. This is a one-time setup for
-   the app developer per container. App users can record data by signing in to iCloud.
+   using **Deploy Schema Changes** in CloudKit Console. Repeat this deployment when an SDK update adds fields. App users can record data by signing in to iCloud.
    Debug builds write to the
    Development environment; TestFlight and App Store builds write to Production. Until the
    schema is in Production, nothing arrives: release builds keep records on the device for up
@@ -110,8 +109,7 @@ from the App ID in the developer portal and add it back to clear the stale link.
 
 ### SwiftPM schema automation
 
-Adding the Swift package installs the SDK. Run the one-time schema setup above for each
-container that needs ShipPulseKit's record types. Reuse an existing deployment.
+Adding the Swift package installs the SDK. Use the schema setup above for each container and deploy new fields when upgrading.
 
 A SwiftPM command plugin could prepare the schema in one developer-invoked action in Xcode:
 
@@ -151,6 +149,10 @@ The four SDK types also carry `bundleID`, `appVersion`, `build`, `osVersion`, `d
 - `ShipPulseAdmin` is the role you assign to your own iCloud user. It can write every type,
   to prune old records, and it is the only role that can create or write `SPConfig`, so
   nobody else can change your sampling rates.
+
+When updating an existing integration, **deploy the schema to Production before shipping
+this version**. Oversized reports use the optional `reportAsset`, `summaryAsset` and
+`payloadAsset` fields. Readers can use the same decoder for inline and asset bytes.
 
 Full field list and queries: [docs/CloudKitSchema.md](docs/CloudKitSchema.md).
 

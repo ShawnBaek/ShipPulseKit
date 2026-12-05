@@ -9,6 +9,12 @@ struct RemoteSamplingConfig: Sendable, Equatable {
     var diagnosticSampleRate: Double
 }
 
+/// Successful saves from a request interrupted by a transport failure.
+struct InterruptedUpload: Error {
+    let accepted: [String]
+    let retryAfter: TimeInterval?
+}
+
 /// The transport that delivers queued records.
 ///
 /// ``Engine`` talks only to this protocol, so tests and future transports don't need
@@ -82,54 +88,161 @@ struct CloudKitUploader: RecordUploading {
         (try? await container.accountStatus()) == .available
     }
 
-    /// Saves records, overwriting any with the same name.
-    ///
-    /// A `serverRecordChanged` conflict counts as accepted: the record already exists.
-    /// Batches over CloudKit's request limits are split, see ``uploadSplitting(_:send:)``.
+    typealias SaveResults = [CKRecord.ID: Result<CKRecord, any Error>]
+
     func upload(_ records: [PendingRecord]) async throws -> [String] {
-        try await Self.uploadSplitting(records, send: save)
+        try await Self.uploadSplitting(records) { records in
+            let (results, _) = try await database.modifyRecords(
+                saving: records, deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: false
+            )
+            return results
+        }
     }
 
-    /// Sends records, halving any batch CloudKit rejects with `limitExceeded`.
-    ///
-    /// CloudKit limits a request to 400 records and 2 MB and asks callers to split and
-    /// retry. Without this, one oversized oldest batch would block the queue for good. A
-    /// single record that is still too large can never upload, so it is reported as
-    /// accepted and leaves the queue.
-    ///
-    /// - Parameters:
-    ///   - records: The records to send.
-    ///   - send: Sends one batch and returns the accepted names.
-    /// - Returns: Names of the records that were accepted or dropped as too large.
-    /// - Throws: Any error other than `limitExceeded`.
+    /// A batch size error can come from the combined request or a single payload.
+    /// Only a successful per-record save acknowledges the queued bytes.
     static func uploadSplitting(
         _ records: [PendingRecord],
-        send: ([PendingRecord]) async throws -> [String]
+        send: ([CKRecord]) async throws -> SaveResults
     ) async throws -> [String] {
-        guard !records.isEmpty else { return [] }
+        var accepted: [String] = []
         do {
-            return try await send(records)
-        } catch let error as CKError where error.code == .limitExceeded {
-            guard records.count > 1 else { return records.map(\.recordName) }
+            try await uploadBatch(records, accepted: &accepted, send: send)
+        } catch {
+            throw InterruptedUpload(accepted: accepted, retryAfter: (error as? CKError)?.retryAfterSeconds)
+        }
+        return accepted
+    }
+
+    private static func uploadBatch(
+        _ records: [PendingRecord], accepted: inout [String],
+        send: ([CKRecord]) async throws -> SaveResults
+    ) async throws {
+        guard let first = records.first else { return }
+        let results: SaveResults
+        do {
+            results = try await saveResolvingConflicts(records.map(makeRecord), send: send)
+        } catch let error as CKError {
+            if let interruption = transportFailure(error) { throw interruption }
+            guard isSizeLimit(error, records: records) else { throw error }
+            if records.count == 1 {
+                if try await saveWithAssets(first, send: send) { accepted.append(first.recordName) }
+                return
+            }
             let middle = records.count / 2
-            let first = try await uploadSplitting(Array(records[..<middle]), send: send)
-            let second = try await uploadSplitting(Array(records[middle...]), send: send)
-            return first + second
+            try await uploadBatch(Array(records[..<middle]), accepted: &accepted, send: send)
+            try await uploadBatch(Array(records[middle...]), accepted: &accepted, send: send)
+            return
+        }
+
+        var oversized: [PendingRecord] = []
+        for record in records {
+            switch results[CKRecord.ID(recordName: record.recordName)] {
+            case .success?: accepted.append(record.recordName)
+            case .failure(let error as CKError)? where isSizeLimit(error, records: [record]): oversized.append(record)
+            default: break
+            }
+        }
+        if let error = transportFailure(in: results) { throw error }
+        for record in oversized {
+            if try await saveWithAssets(record, send: send) { accepted.append(record.recordName) }
         }
     }
 
-    private func save(_ records: [PendingRecord]) async throws -> [String] {
-        let ckRecords = records.map(Self.makeRecord)
-        let (saveResults, _) = try await database.modifyRecords(saving: ckRecords, deleting: [], savePolicy: .allKeys, atomically: false)
-        return saveResults.compactMap { id, result in
-            switch result {
-            case .success: return id.recordName
-            case .failure(let error as CKError) where error.code == .serverRecordChanged: return id.recordName
-            // A single record over CloudKit's size limit can never upload; drop it.
-            case .failure(let error as CKError) where error.code == .limitExceeded: return id.recordName
-            case .failure: return nil
+    /// Deterministic IDs may already exist after redelivery or a lost acknowledgement.
+    /// Apply the new representation to the server version so obsolete assets and bytes
+    /// are cleared without introducing undeployed keys into a legacy container.
+    private static func saveResolvingConflicts(
+        _ records: [CKRecord], send: ([CKRecord]) async throws -> SaveResults
+    ) async throws -> SaveResults {
+        var results = try await send(records)
+        guard transportFailure(in: results) == nil else { return results }
+        for record in records {
+            guard case .failure(let error as CKError)? = results[record.recordID],
+                  error.code == .serverRecordChanged, let server = error.serverRecord,
+                  server.recordID == record.recordID, server.recordType == record.recordType else { continue }
+            for key in server.allKeys() where Schema.Field(rawValue: key) != nil && record[key] == nil {
+                server[key] = nil
+            }
+            for key in record.allKeys() { server[key] = record[key] }
+            do {
+                let updated = try await send([server])
+                results[server.recordID] = updated[server.recordID]
+                if transportFailure(in: updated) != nil { break }
+            } catch {
+                results[server.recordID] = .failure(error)
+                if transportFailure(error) != nil { break }
             }
         }
+        return results
+    }
+
+    private static func transportFailure(in results: SaveResults) -> CKError? {
+        results.values.compactMap { result in
+            guard case .failure(let error) = result else { return nil as CKError? }
+            return transportFailure(error)
+        }.max { ($0.retryAfterSeconds ?? 0) < ($1.retryAfterSeconds ?? 0) }
+    }
+
+    private static func transportFailure(_ failure: any Error) -> CKError? {
+        guard let error = failure as? CKError else { return nil }
+        if error.code == .partialFailure {
+            let failures = error.partialErrorsByItemID?.values.compactMap(transportFailure)
+            if let child = failures?.max(by: { ($0.retryAfterSeconds ?? 0) < ($1.retryAfterSeconds ?? 0) }) { return child }
+        }
+        if error.retryAfterSeconds != nil { return error }
+        switch error.code {
+        case .requestRateLimited, .serviceUnavailable, .zoneBusy, .networkUnavailable, .networkFailure,
+             .notAuthenticated, .accountTemporarilyUnavailable, .operationCancelled: return error
+        default: return nil
+        }
+    }
+
+    private static func isSizeLimit(_ error: CKError, records: [PendingRecord]) -> Bool {
+        if error.code == .limitExceeded { return true }
+        guard error.code == .partialFailure, let errors = error.partialErrorsByItemID else { return false }
+        return records.contains { (errors[CKRecord.ID(recordName: $0.recordName)] as? CKError)?.code == .limitExceeded }
+    }
+
+    /// Stage the original queued bytes for one save. The daily summary can stay inline
+    /// when moving just the raw Apple report is sufficient.
+    private static func saveWithAssets(
+        _ pending: PendingRecord,
+        send: ([CKRecord]) async throws -> SaveResults
+    ) async throws -> Bool {
+        let fields: [(Schema.Field, Schema.Field)]
+        switch pending.kind {
+        case .metricSummary: fields = [(.report, .reportAsset), (.summary, .summaryAsset)]
+        case .diagnosticPayload: fields = [(.payload, .payloadAsset)]
+        case .activeDay, .install: return false
+        }
+
+        let record = makeRecord(pending)
+        let directory = FileManager.default.temporaryDirectory.appending(path: "ShipPulseKit-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+            for (inline, asset) in fields {
+                guard case .bytes(let bytes) = pending.fields[inline] else { continue }
+                let url = directory.appending(path: asset.rawValue)
+                try bytes.write(to: url)
+                record[inline.rawValue] = nil
+                record[asset.rawValue] = CKAsset(fileURL: url)
+                do {
+                    let results = try await saveResolvingConflicts([record], send: send)
+                    guard let result = results[record.recordID] else { return false }
+                    _ = try result.get()
+                    return true
+                } catch let error as CKError {
+                    if let interruption = transportFailure(error) { throw interruption }
+                    guard isSizeLimit(error, records: [pending]) else { return false }
+                }
+            }
+        } catch {
+            if let interruption = transportFailure(error) { throw interruption }
+            // A local staging failure leaves the original in the outbox.
+        }
+        return false
     }
 
     func fetchSamplingConfig(bundleID: String) async -> RemoteSamplingConfig? {

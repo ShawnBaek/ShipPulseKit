@@ -161,6 +161,18 @@ private func temporaryDirectory() -> URL {
         #expect(try await makeContainer(directory: directory, maxAge: 60).pending(limit: 10).isEmpty)
     }
 
+    @Test func acknowledgementPreservesANewerVersionWithTheSameName() async throws {
+        let container = makeContainer()
+        let original = record("same")
+        try await container.enqueue([original])
+        let uploaded = try await container.pending(limit: 1)
+        var newer = original
+        newer.fields[.build] = .string("121")
+        try await container.enqueue([newer])
+        await container.removeUploaded(uploaded)
+        #expect(try await container.pending(limit: 1) == [newer])
+    }
+
     @Test func reenqueueOverwrites() async throws {
         let container = makeContainer()
         try await container.enqueue([record("a")])
@@ -276,19 +288,162 @@ private func temporaryDirectory() -> URL {
         let accepted = try await CloudKitUploader.uploadSplitting(records(10)) { batch in
             requests.append(batch.count)
             if batch.count > 3 { throw CKError(.limitExceeded) }
-            return batch.map(\.recordName)
+            return Dictionary(uniqueKeysWithValues: batch.map { ($0.recordID, .success($0)) })
         }
         #expect(Set(accepted) == Set(records(10).map(\.recordName)))
         #expect(requests.first == 10)
     }
 
-    @Test func dropsASingleRecordThatIsTooLarge() async throws {
+    @Test func unsupportedOversizedRecordStaysPending() async throws {
         let accepted = try await CloudKitUploader.uploadSplitting(records(1)) { _ in throw CKError(.limitExceeded) }
-        #expect(accepted == ["r0"])
+        #expect(accepted.isEmpty)
+    }
+
+    @Test func retriesOnlyTheRejectedDiagnosticWithItsOriginalBytes() async throws {
+        let payload = Data(repeating: 0xA5, count: 1_100_000)
+        let diagnostic = PendingRecord(kind: .diagnosticPayload, recordName: "diagnostic",
+                                       fields: [.payload: .bytes(payload), .kind: .string("hang")], createdAt: Date())
+        var staged: URL?
+        var requests: [[String]] = []
+        let saved = try await CloudKitUploader.uploadSplitting(records(1) + [diagnostic]) { batch in
+            requests.append(batch.map { $0.recordID.recordName })
+            let record = try #require(batch.last)
+            if batch.count == 2 {
+                return [batch[0].recordID: .success(batch[0]), record.recordID: .failure(CKError(.limitExceeded))]
+            }
+            let url = try #require((record["payloadAsset"] as? CKAsset)?.fileURL)
+            staged = url
+            #expect(try Data(contentsOf: url) == payload)
+            #expect(record["payload"] == nil)
+            #expect(record["kind"] as? String == "hang")
+            return [record.recordID: .success(record)]
+        }
+        #expect(saved == ["r0", "diagnostic"])
+        #expect(requests == [["r0", "diagnostic"], ["diagnostic"]])
+        let url = try #require(staged)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test(arguments: [false, true])
+    func promotesTheSummaryOnlyIfTheRawReportAssetIsInsufficient(largeSummary: Bool) async throws {
+        let raw = Data("raw report".utf8), summary = Data("daily summary".utf8)
+        let pending = PendingRecord(kind: .metricSummary, recordName: "same-id",
+                                    fields: [.report: .bytes(raw), .summary: .bytes(summary)], createdAt: Date())
+        var requests = 0
+        let saved = try await CloudKitUploader.uploadSplitting([pending]) { batch in
+            let record = try #require(batch.first)
+            #expect(record.recordID.recordName == "same-id")
+            requests += 1
+            guard let rawAsset = record["reportAsset"] as? CKAsset else {
+                throw CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [record.recordID: CKError(.limitExceeded)]])
+            }
+            let rawURL = try #require(rawAsset.fileURL)
+            #expect(try Data(contentsOf: rawURL) == raw)
+            #expect(record["report"] == nil)
+            if let url = (record["summaryAsset"] as? CKAsset)?.fileURL {
+                #expect(try Data(contentsOf: url) == summary)
+                #expect(record["summary"] == nil)
+            } else {
+                #expect(record["summary"] as? Data == summary)
+                if largeSummary { return [record.recordID: .failure(CKError(.limitExceeded))] }
+            }
+            return [record.recordID: .success(record)]
+        }
+        #expect(saved == ["same-id"])
+        #expect(requests == (largeSummary ? 3 : 2))
+    }
+
+    @Test func failedAssetSaveKeepsItsRecordAndAcknowledgesTheSuccessfulSibling() async throws {
+        let diagnostic = PendingRecord(kind: .diagnosticPayload, recordName: "large",
+                                       fields: [.payload: .bytes(Data([4, 2]))], createdAt: Date())
+        var staged: URL?
+        let saved = try await CloudKitUploader.uploadSplitting([diagnostic] + records(1)) { batch in
+            let record = try #require(batch.first)
+            if batch.count > 1 { throw CKError(.limitExceeded) }
+            if record.recordID.recordName == "r0" { return [record.recordID: .success(record)] }
+            guard let asset = record["payloadAsset"] as? CKAsset else { throw CKError(.limitExceeded) }
+            staged = asset.fileURL
+            return [record.recordID: .failure(CKError(.serverRecordChanged))]
+        }
+        #expect(saved == ["r0"])
+        let url = try #require(staged)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func redeliveryClearsOldPayloadFieldsAndPreservesUnknownServerFields() async throws {
+        let pending = PendingRecord(kind: .metricSummary, recordName: "same",
+                                    fields: [.summary: .bytes(Data([9]))], createdAt: Date())
+        let server = CKRecord(recordType: "SPMetricSummary", recordID: CKRecord.ID(recordName: "same"))
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data([1]).write(to: url)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let old = CKAsset(fileURL: url)
+        server["summaryAsset"] = old
+        server["reportAsset"] = old
+        server["extra"] = "from a newer reader" as CKRecordValue
+        var calls = 0
+        let saved = try await CloudKitUploader.uploadSplitting([pending]) { records in
+            let record = try #require(records.first)
+            calls += 1
+            if calls == 1 {
+                #expect(!record.changedKeys().contains("summaryAsset"))
+                let conflict = CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server])
+                return [record.recordID: .failure(conflict)]
+            }
+            #expect(record === server)
+            #expect(record["extra"] as? String == "from a newer reader")
+            #expect(record["summary"] as? Data == Data([9]))
+            #expect(record["summaryAsset"] == nil)
+            #expect(record["reportAsset"] == nil)
+            #expect(record.changedKeys().contains("summaryAsset"))
+            return [record.recordID: .success(record)]
+        }
+        #expect(calls == 2)
+        #expect(saved == ["same"])
+    }
+
+    @Test func throttledAssetRecoveryStopsSplitSiblingsAndRetainsEarlierAcknowledgements() async throws {
+        let diagnostic = PendingRecord(kind: .diagnosticPayload, recordName: "large",
+                                       fields: [.payload: .bytes(Data([1]))], createdAt: Date())
+        let inputs = [records(1)[0], diagnostic, records(3)[2]]
+        var requests: [[String]] = []
+        do {
+            _ = try await CloudKitUploader.uploadSplitting(inputs) { batch in
+                requests.append(batch.map { $0.recordID.recordName })
+                if batch.count > 1 { throw CKError(.limitExceeded) }
+                let record = try #require(batch.first)
+                if record.recordID.recordName == "r0" { return [record.recordID: .success(record)] }
+                if record["payloadAsset"] == nil { throw CKError(.limitExceeded) }
+                let throttle = CKError(.requestRateLimited, userInfo: [CKErrorRetryAfterKey: 60.0])
+                throw CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: [record.recordID: throttle]])
+            }
+            Issue.record("Expected a throttled upload")
+        } catch let failure as InterruptedUpload {
+            #expect(failure.accepted == ["r0"])
+            #expect(failure.retryAfter == 60)
+        }
+        #expect(requests == [["r0", "large", "r2"], ["r0"], ["large", "r2"], ["large"], ["large"]])
+    }
+
+    @Test func aThrottleInAPartialFailureTakesPrecedenceOverSplitting() async throws {
+        var requests = 0
+        do {
+            _ = try await CloudKitUploader.uploadSplitting(records(2)) { _ in
+                requests += 1
+                let failures = [CKRecord.ID(recordName: "r0"): CKError(.limitExceeded),
+                                CKRecord.ID(recordName: "r1"): CKError(.serviceUnavailable, userInfo: [CKErrorRetryAfterKey: 45.0])]
+                throw CKError(.partialFailure, userInfo: [CKPartialErrorsByItemIDKey: failures])
+            }
+            Issue.record("Expected the server retry interval")
+        } catch let failure as InterruptedUpload {
+            #expect(failure.retryAfter == 45)
+            #expect(failure.accepted.isEmpty)
+        }
+        #expect(requests == 1)
     }
 
     @Test func rethrowsOtherErrors() async {
-        await #expect(throws: CKError.self) {
+        await #expect(throws: InterruptedUpload.self) {
             _ = try await CloudKitUploader.uploadSplitting(records(4)) { _ in throw CKError(.networkUnavailable) }
         }
     }
@@ -298,8 +453,10 @@ private actor RecordingUploader: RecordUploading {
     private(set) var batches: [[String]] = []
     private let rejecting: Set<String>
     private let config: RemoteSamplingConfig?
+    private let interruption: InterruptedUpload?
 
-    init(rejecting: Set<String> = [], config: RemoteSamplingConfig? = nil) {
+    init(rejecting: Set<String> = [], config: RemoteSamplingConfig? = nil, interruption: InterruptedUpload? = nil) {
+        self.interruption = interruption
         self.rejecting = rejecting
         self.config = config
     }
@@ -309,6 +466,7 @@ private actor RecordingUploader: RecordUploading {
     func upload(_ records: [PendingRecord]) async throws -> [String] {
         let names = records.map(\.recordName)
         batches.append(names)
+        if let interruption { throw interruption }
         return names.filter { !rejecting.contains($0) }
     }
 
@@ -339,6 +497,28 @@ private actor RecordingUploader: RecordUploading {
         let (engine, container) = try makeEngine(uploader)
         await engine.enqueue(["a", "b", "c"].map { PendingRecord(kind: .activeDay, recordName: $0, fields: [:], createdAt: Date()) })
         #expect(try await container.pending(limit: 10).map(\.recordName) == ["b"])
+    }
+
+    @MainActor @Test func aFullBatchOfRejectedRecordsDoesNotStarveLaterRecords() async throws {
+        let now = Date()
+        let records = (0...100).map {
+            PendingRecord(kind: .activeDay, recordName: "r\($0)", fields: [:], createdAt: now + Double($0))
+        }
+        let uploader = RecordingUploader(rejecting: Set(records.prefix(100).map(\.recordName)))
+        let (engine, container) = try makeEngine(uploader)
+        await engine.enqueue(records)
+        #expect(await uploader.batches.map(\.count) == [100, 1])
+        #expect(try await container.pendingCount() == 100)
+    }
+
+    @MainActor @Test func throttlingCommitsSuccessfulSavesAndDelaysAnotherFlush() async throws {
+        let uploader = RecordingUploader(interruption: InterruptedUpload(accepted: ["r0"], retryAfter: 60))
+        let (engine, container) = try makeEngine(uploader)
+        let records = ["r0", "r1"].map { PendingRecord(kind: .activeDay, recordName: $0, fields: [:], createdAt: Date()) }
+        await engine.enqueue(records)
+        await engine.flush()
+        #expect(await uploader.batches.count == 1)
+        #expect(try await container.pending(limit: 2).map(\.recordName) == ["r1"])
     }
 
     @MainActor @Test func stampsTheSampleRate() async throws {

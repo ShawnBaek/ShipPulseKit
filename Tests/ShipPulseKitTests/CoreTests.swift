@@ -200,6 +200,6 @@ import ShipPulseKitCore
         #expect(Schema.RecordType.allCases.map(\.rawValue) == ["SPMetricSummary", "SPDiagnosticPayload", "SPInstall", "SPActiveDay", "SPConfig"])
         #expect(Schema.Field.sampleRate.rawValue == "sampleRate")
         #expect(Schema.Field.lowPowerMode.rawValue == "lowPowerMode")
-        #expect(Schema.Field.allCases.count == 26)
+        #expect(Schema.Field.allCases.count == 29)
     }
 }

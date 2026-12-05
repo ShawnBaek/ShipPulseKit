@@ -156,15 +156,27 @@ actor DataContainer {
     ///
     /// Prunes first, so an upload never sends a record past ``maxAge`` or beyond ``maxCount``.
     ///
-    /// - Parameter limit: The most records to return.
+    /// - Parameters:
+    ///   - limit: The most records to return.
+    ///   - attempted: Record names already tried in this flush.
     /// - Returns: Up to `limit` records, oldest first.
     /// - Throws: A file-system error if the directory can't be read.
-    func pending(limit: Int) throws -> [PendingRecord] {
+    func pending(limit: Int, excluding attempted: Set<String> = []) throws -> [PendingRecord] {
         try prune(now: Date())
-        return try load().sorted { $0.createdAt < $1.createdAt }.prefix(limit).map { $0 }
+        return try load().filter { !attempted.contains($0.recordName) }.sorted { $0.createdAt < $1.createdAt }.prefix(limit).map { $0 }
     }
 
-    /// Deletes records CloudKit accepted.
+    /// A redelivered report can replace a file while its previous contents are uploading.
+    func removeUploaded(_ records: [PendingRecord]) {
+        for record in records {
+            let url = fileURL(for: record.recordName)
+            guard let data = try? Data(contentsOf: url),
+                  (try? decoder.decode(PendingRecord.self, from: data)) == record else { continue }
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    /// Deletes records by name, including ones evicted by the retention policy.
     ///
     /// - Parameter recordNames: Names of the records to delete.
     func remove(_ recordNames: [String]) {
