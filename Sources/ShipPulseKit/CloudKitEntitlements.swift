@@ -77,14 +77,12 @@ struct CloudKitEntitlements: Equatable, Sendable {
 
 /// Finds the entitlements property list inside a Mach-O executable.
 ///
-/// Every number comes from a file, so each read is bounds-checked and each sum is checked for
-/// overflow; `Int` is 32 bits on arm64_32 watches. Bad input gives `nil`, never a trap.
+/// File offsets and lengths can be malformed. Bounds and overflow checks keep reads
+/// within the executable.
 enum MachOEntitlements {
     /// The CPU type of this process, used to pick a slice of a universal binary.
     static var currentCPUType: UInt32 {
-        #if arch(arm64_32)
-        return cpuARM64_32
-        #elseif arch(arm64)
+        #if arch(arm64)
         return cpuARM64
         #elseif arch(x86_64)
         return cpuX86_64
@@ -94,7 +92,6 @@ enum MachOEntitlements {
     }
 
     static let cpuARM64: UInt32 = 0x0100_000C
-    static let cpuARM64_32: UInt32 = 0x0200_000C
     static let cpuX86_64: UInt32 = 0x0100_0007
 
     /// Returns the entitlements property list of one executable.
