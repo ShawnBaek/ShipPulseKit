@@ -8,7 +8,7 @@ Records go to the container's public database, where
 ShipPulseKit collects Apple's MetricKit reports, marks screens and regions for attribution,
 and records anonymous retention.
 
-Requires iOS, iPadOS, macOS, watchOS or visionOS 27+. Use a physical device to verify
+MetricKit and retention require iOS, iPadOS, macOS, watchOS or visionOS 27+. Apple Ads attribution supports iOS and iPadOS 17+. Use a physical device to verify
 MetricKit delivery.
 
 MetricKit is weak-linked, so an OS seed that lacks part of its Swift API can't crash your app
@@ -165,8 +165,25 @@ without metrics.
 ## 2. Install
 
 ```swift
-.package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.2.3")
+.package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.2.4")
 ```
+
+### Apple Ads attribution
+
+On iOS 17 and later, participating apps can select the `ShipPulseKit` product and report Apple Ads attribution from the same import:
+
+```swift
+import ShipPulseKit
+
+// Call on launch or when the app returns to the foreground.
+await ShipPulseKit.acquisition.refresh()
+```
+
+Use `ShipPulseKit.acquisition.purchase(_:)` for a StoreKit purchase, or use
+`purchaseOptions()` and `observe(_:)` with a StoreKit paywall. The host still
+verifies the transaction, grants access and finishes it. Acquisition requires
+the shared acquisition CloudKit container entitlement. Existing metrics APIs
+require OS 27 and keep their separate `ShipPulseKit.start()` entry point.
 
 ## 3. Start
 

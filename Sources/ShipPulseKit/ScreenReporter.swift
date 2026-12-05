@@ -10,6 +10,7 @@ import UIKit
 
 /// Reports the current screen through StateReporting, so MetricKit attributes every metric
 /// (hitches, hangs, memory and so on) to it.
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 final class ScreenReporter: Sendable {
     static let shared = ScreenReporter()
 
@@ -45,6 +46,7 @@ final class ScreenReporter: Sendable {
 }
 
 #if canImport(SwiftUI)
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 private struct ShipPulseScreenModifier: ViewModifier {
     let name: String
 
@@ -53,6 +55,7 @@ private struct ShipPulseScreenModifier: ViewModifier {
     }
 }
 
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 extension View {
     /// Attributes MetricKit metrics to this screen while it is visible.
     ///
@@ -82,6 +85,7 @@ extension View {
 ///
 /// Every `viewDidAppear(_:)` of a content view controller reports its class name. Enabled
 /// by ``Configuration/tracksScreensAutomatically``.
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 enum AutomaticScreenTracking {
     @MainActor private static var installed = false
 
@@ -119,6 +123,7 @@ enum AutomaticScreenTracking {
     }
 }
 
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 extension UIViewController {
     @objc fileprivate func shipPulse_viewDidAppear(_ animated: Bool) {
         shipPulse_viewDidAppear(animated) // Calls the original after the exchange.

@@ -23,6 +23,7 @@ import ShipPulseKitCore
 ///
 /// On an OS seed that lacks part of the Swift MetricKit API, an interval measures nothing and
 /// all of this is harmless.
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 @MainActor
 public final class HitchInterval {
     private let name: StaticString
@@ -68,6 +69,7 @@ public final class HitchInterval {
 /// Caches one `OSLog` per category, as `MetricManager.logHandle(category:)` requires.
 ///
 /// Main-actor isolated because only ``HitchInterval``, which lives there, reads it.
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 @MainActor
 enum SignpostLogs {
     private static var handles: [String: OSLog] = [:]

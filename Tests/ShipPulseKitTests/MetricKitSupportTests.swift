@@ -6,6 +6,7 @@ private let metricKitPath = "/System/Library/Frameworks/MetricKit.framework/Metr
 
 @Suite struct MetricKitSupportTests {
     /// A wrong gate would silently turn the SDK off for every user, so a released OS must pass.
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func everySymbolExistsOnThisOS() {
         #expect(MetricKitSupport.isAvailable)
     }
@@ -16,6 +17,7 @@ private let metricKitPath = "/System/Library/Frameworks/MetricKit.framework/Metr
         #endif
     }
 
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func oneMissingSymbolFailsTheCheck() throws {
         let real = try #require(MetricKitSymbols.stateReporting.first)
         let path = "/System/Library/Frameworks/StateReporting.framework/StateReporting"
@@ -38,12 +40,14 @@ private let metricKitPath = "/System/Library/Frameworks/MetricKit.framework/Metr
 @MainActor
 @Suite struct MissingMetricKitTests {
     /// A real start would throw here: the test process has no iCloud container.
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func startDoesNothing() async throws {
         try ShipPulseKit.start(Configuration(), isMetricKitAvailable: false)
         try ShipPulseKit.start(Configuration(), isMetricKitAvailable: false)
         await ShipPulseKit.flush()
     }
 
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func screenReportsAreDropped() {
         let reporter = ScreenReporter(isMetricKitAvailable: false)
         #expect(!reporter.isReporting)
@@ -52,6 +56,7 @@ private let metricKitPath = "/System/Library/Frameworks/MetricKit.framework/Metr
     }
 
     #if canImport(MetricKit) && !os(watchOS) && !os(tvOS) && !os(visionOS)
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func hitchIntervalNeverOpens() {
         let interval = HitchInterval(name: "Test", category: "Test", isMetricKitAvailable: false)
         #expect(!interval.isOpen)
@@ -59,11 +64,13 @@ private let metricKitPath = "/System/Library/Frameworks/MetricKit.framework/Metr
         interval.end()
     }
 
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func hitchIntervalDroppedWithoutEndIsHarmless() {
         _ = HitchInterval(name: "Test", category: "Test", isMetricKitAvailable: false)
     }
 
     /// `start` left the engine nil, so the operation must run without a `MetricManager`.
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func launchTaskRunsUntracked() async throws {
         try ShipPulseKit.start(Configuration(), isMetricKitAvailable: false)
         let result = await ShipPulseKit.trackLaunchTask("Test") { 42 }
@@ -74,11 +81,13 @@ private let metricKitPath = "/System/Library/Frameworks/MetricKit.framework/Metr
 
 @MainActor
 @Suite struct AvailableMetricKitTests {
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func screenReporterReports() {
         #expect(ScreenReporter(isMetricKitAvailable: true).isReporting)
     }
 
     #if canImport(MetricKit) && !os(watchOS) && !os(tvOS) && !os(visionOS)
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func hitchIntervalOpensAndEndsOnce() {
         let interval = HitchInterval(name: "Test", category: "Test", isMetricKitAvailable: true)
         #expect(interval.isOpen)
