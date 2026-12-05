@@ -1,4 +1,7 @@
 import Foundation
+#if os(iOS) || os(macOS)
+import ShipPulseAcquisition
+#endif
 import os
 import ShipPulseKitCore
 #if canImport(MetricKit) && !os(watchOS) && !os(tvOS)
@@ -14,6 +17,14 @@ import ShipPulseKitCore
 /// There is no ShipPulse server. The ShipPulse app reads the same container to show vitals
 /// and retention, even for apps too small for App Store Connect analytics.
 public enum ShipPulseKit {
+    #if os(iOS) || os(macOS)
+    /// Reports Apple Ads installs and verified subscriptions for participating apps.
+    public static var acquisition: ShipPulseAcquisition { .shared }
+    #endif
+}
+
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
+extension ShipPulseKit {
     @MainActor private static var engine: Engine?
 
     /// Starts collecting metrics, diagnostics and retention signals.

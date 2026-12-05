@@ -12,6 +12,7 @@ import UIKit
 /// ``ShipPulseKit`` owns exactly one engine, created by ``ShipPulseKit/start(_:)``. The
 /// engine keeps no state on the device itself: it talks only to ``DataContainer`` and
 /// ``RecordUploading``.
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 @MainActor
 final class Engine {
     private let configuration: Configuration

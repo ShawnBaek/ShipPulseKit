@@ -11,6 +11,7 @@ import ShipPulseKitCore
 /// Main-actor isolated because ``Engine``, which creates and owns it, lives there. The
 /// listening tasks run off the main actor and capture only the report stream and the
 /// `@Sendable` callback, never the collector.
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 @MainActor
 final class MetricKitCollector {
     /// The manager whose report streams this collector reads.
@@ -64,6 +65,7 @@ final class MetricKitCollector {
 }
 
 /// Flattens MetricKit's typed results into the stable `MetricSummary` schema.
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 enum ReportMapper {
     #if !os(visionOS)
     /// Flattens a metric report, including its per-state entries.

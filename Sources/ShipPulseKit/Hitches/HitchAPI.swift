@@ -5,6 +5,7 @@ import ShipPulseKitCore
 // Opt-in hitch measurement for specific regions, through MetricKit animation signposts.
 // Without any of this, `start(_:)` already records app-wide hitch time and ratio, broken
 // down by screen.
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 extension ShipPulseKit {
     /// Opens a measured hitch interval.
     ///
@@ -49,6 +50,7 @@ extension ShipPulseKit {
 #if canImport(SwiftUI)
 import SwiftUI
 
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 extension ShipPulseKit {
     /// Runs SwiftUI's `withAnimation` and measures hitches until the animation logically
     /// completes.
@@ -75,6 +77,7 @@ extension ShipPulseKit {
     }
 }
 
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 private struct HitchWhileVisible: ViewModifier {
     let name: StaticString
     let category: String
@@ -87,6 +90,7 @@ private struct HitchWhileVisible: ViewModifier {
     }
 }
 
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 private struct HitchWhileScrolling: ViewModifier {
     let name: StaticString
     let category: String
@@ -104,6 +108,7 @@ private struct HitchWhileScrolling: ViewModifier {
     }
 }
 
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 extension View {
     /// Measures hitches for as long as this view is on screen.
     ///
@@ -148,6 +153,7 @@ extension View {
 #if canImport(UIKit)
 import UIKit
 
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 extension UIView {
     /// Runs `UIView.animate` and measures hitches until the animation completes.
     ///
@@ -182,6 +188,7 @@ extension UIView {
     }
 }
 
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 extension UIViewPropertyAnimator {
     /// Measures hitches from now until the animator finishes.
     ///
@@ -203,6 +210,7 @@ extension UIViewPropertyAnimator {
     }
 }
 
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 extension UIScrollView {
     /// Measures hitches whenever this scroll view is dragged or decelerating.
     ///
@@ -230,6 +238,7 @@ extension UIScrollView {
 
 /// Opens an interval when the pan gesture begins and closes it once deceleration settles,
 /// observed through `contentOffset` KVO, with no per-frame callback of its own.
+@available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
 @MainActor
 final class ScrollHitchTracker: NSObject {
     /// Only its address is used, as the associated-object key. Main-actor isolated like the

@@ -474,12 +474,14 @@ private actor RecordingUploader: RecordUploading {
 }
 
 @Suite struct EngineTests {
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @MainActor private func makeEngine(_ uploader: RecordingUploader, configuration: Configuration = Configuration(sampling: .fixed(rate: 1), diagnosticSampling: .fixed(rate: 1))) throws -> (Engine, DataContainer) {
         let container = DataContainer(directory: temporaryDirectory(), maxAge: 3600, maxCount: 500, bundleIdentifier: context.bundleIdentifier, defaultsSuite: freshSuite())
         let engine = try Engine(configuration: configuration, container: container, uploader: uploader, context: context)
         return (engine, container)
     }
 
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @MainActor @Test func uploadsTheWholeQueueInBatches() async throws {
         let uploader = RecordingUploader()
         let (engine, container) = try makeEngine(uploader)
@@ -492,6 +494,7 @@ private actor RecordingUploader: RecordUploading {
         #expect(try await container.pendingCount() == 0)
     }
 
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @MainActor @Test func keepsRecordsCloudKitDidNotAccept() async throws {
         let uploader = RecordingUploader(rejecting: ["b"])
         let (engine, container) = try makeEngine(uploader)
@@ -499,6 +502,7 @@ private actor RecordingUploader: RecordUploading {
         #expect(try await container.pending(limit: 10).map(\.recordName) == ["b"])
     }
 
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @MainActor @Test func aFullBatchOfRejectedRecordsDoesNotStarveLaterRecords() async throws {
         let now = Date()
         let records = (0...100).map {
@@ -511,6 +515,7 @@ private actor RecordingUploader: RecordUploading {
         #expect(try await container.pendingCount() == 100)
     }
 
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @MainActor @Test func throttlingCommitsSuccessfulSavesAndDelaysAnotherFlush() async throws {
         let uploader = RecordingUploader(interruption: InterruptedUpload(accepted: ["r0"], retryAfter: 60))
         let (engine, container) = try makeEngine(uploader)
@@ -521,6 +526,7 @@ private actor RecordingUploader: RecordUploading {
         #expect(try await container.pending(limit: 2).map(\.recordName) == ["r1"])
     }
 
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @MainActor @Test func stampsTheSampleRate() async throws {
         let uploader = RecordingUploader(rejecting: ["a"])
         let (engine, container) = try makeEngine(uploader)
@@ -528,6 +534,7 @@ private actor RecordingUploader: RecordUploading {
         #expect(try await container.pending(limit: 1).first?.fields[.sampleRate] == .double(1))
     }
 
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @MainActor @Test func zeroRateQueuesNothing() async throws {
         let uploader = RecordingUploader()
         let (engine, container) = try makeEngine(uploader, configuration: Configuration(sampling: .fixed(rate: 0)))
@@ -536,6 +543,7 @@ private actor RecordingUploader: RecordUploading {
         #expect(await uploader.batches.isEmpty)
     }
 
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @MainActor @Test func storesPublishedRatesOncePerDay() async throws {
         let uploader = RecordingUploader(config: RemoteSamplingConfig(sampleRate: 0.5, diagnosticSampleRate: 0.2))
         let (engine, container) = try makeEngine(uploader, configuration: Configuration())
@@ -590,6 +598,7 @@ private actor RecordingUploader: RecordUploading {
 
     /// This test process has no iCloud entitlement, which used to crash in CloudKit.
     @MainActor
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func startThrowsInAProcessWithoutEntitlements() throws {
         do {
             try ShipPulseKit.start(Configuration(), isMetricKitAvailable: true)
