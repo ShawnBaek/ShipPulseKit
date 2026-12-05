@@ -45,6 +45,9 @@ iOS SDK defines 30 metric cases and six diagnostic cases.
 | visionOS | ❌ | ✅ 4 | ✅ |
 | watchOS | ❌ | ❌ | ✅ |
 
+On watchOS 27, ShipPulseKit runs on `arm64` watches and uploads retention records to the
+host app’s CloudKit container. [Apple Watch compatibility](https://support.apple.com/en-us/108926)
+
 - ⚠️ **Payload only.** Additional interval entries are kept in the raw metric report when
   available. Crash details such as `exceptionCode` and call stacks are stored in the
   redacted diagnostic payload. The structured metric summary covers full-day and per-state

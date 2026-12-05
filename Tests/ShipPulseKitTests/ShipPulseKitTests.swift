@@ -423,15 +423,15 @@ private actor RecordingUploader: RecordUploading {
 @Suite struct MachOEntitlementsTests {
     private let plist = MachOFixture.plist(services: ["CloudKit"], containers: ["iCloud.x"])
     private let arm64 = MachOEntitlements.cpuARM64
+    private let arm64_32: UInt32 = 0x0200_000C
 
     @Test func readsTheCodeSignatureOfAThinBinary() {
         #expect(MachOEntitlements.propertyList(in: MachOFixture.thin(signature: plist), cpuType: arm64) == plist)
     }
 
-    /// arm64_32 watches run 32-bit Mach-O files.
     @Test func readsA32BitBinary() {
         let file = MachOFixture.thin(signature: plist, is64Bit: false)
-        #expect(MachOEntitlements.propertyList(in: file, cpuType: MachOEntitlements.cpuARM64_32) == plist)
+        #expect(MachOEntitlements.propertyList(in: file, cpuType: arm64_32) == plist)
     }
 
     @Test func picksTheMatchingSliceOfAUniversalBinary() {
@@ -443,7 +443,7 @@ private actor RecordingUploader: RecordUploading {
             )
             #expect(MachOEntitlements.propertyList(in: file, cpuType: arm64) == plist)
             #expect(MachOEntitlements.propertyList(in: file, cpuType: MachOEntitlements.cpuX86_64) == other)
-            #expect(MachOEntitlements.propertyList(in: file, cpuType: MachOEntitlements.cpuARM64_32) == nil)
+            #expect(MachOEntitlements.propertyList(in: file, cpuType: arm64_32) == nil)
         }
     }
 
