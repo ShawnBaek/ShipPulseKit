@@ -135,11 +135,19 @@ If the exported schema contains any `SP*` types or the `ShipPulseAdmin` role, co
 with the package's `ShipPulseKit.ckdb`. Reuse a complete schema. If only part of the schema
 is present, report the missing declarations and fields before preparing an additive merge.
 
+For an existing schema, check that `SPMetricSummary` has `reportAsset` and `summaryAsset`
+and that `SPDiagnosticPayload` has `payloadAsset`, all of type `ASSET`. Add missing
+fields inside their existing declarations. Deploy the schema to Production before
+shipping this version.
+
 1. **Back up and merge** (read-only):
 
    ```bash
    xcrun cktool export-schema --team-id TEAM --container-id CONTAINER --environment development --output-file backup.ckdb
    ```
+
+   For an upgrade, copy the backup to `merged.ckdb` and add missing fields in place.
+   For a fresh installation, append the fragment.
 
    ```bash
    { cat backup.ckdb; echo; sed '1d' ShipPulseKit.ckdb; } > merged.ckdb
@@ -153,10 +161,10 @@ is present, report the missing declarations and fields before preparing an addit
    xcrun cktool validate-schema --team-id TEAM --container-id CONTAINER --environment development --file merged.ckdb
    ```
 
-3. **Check that the merge only adds.** `merged.ckdb` must start with every line of
-   `backup.ckdb` unchanged. The additions must be exactly `CREATE ROLE ShipPulseAdmin` and
-   the five `SP*` record types: `SPMetricSummary`, `SPDiagnosticPayload`, `SPInstall`,
-   `SPActiveDay` and `SPConfig`.
+3. **Check that the merge only adds.** On upgrade, review each new field and verify
+   that existing declarations, indexes and grants are intact. On a fresh installation,
+   the merged file preserves the complete backup and adds `ShipPulseAdmin` and the
+   five SDK record types.
 
 4. **Ask** for approval to import. Name each container and environment, and state that the
    import replaces the Development schema with the merged file.

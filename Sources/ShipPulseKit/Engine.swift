@@ -20,6 +20,7 @@ final class Engine {
     private let context: RecordContext
     private var isFlushing = false
     private var flushRequested = false
+    private var nextUpload = Date.distantPast
 
     /// Creates an engine.
     ///
@@ -179,11 +180,22 @@ final class Engine {
     }
 
     private func drainQueue() async {
-        guard await uploader.isAvailable() else { return }
-        while let batch = try? await container.pending(limit: 100), !batch.isEmpty {
-            guard let accepted = try? await uploader.upload(batch), !accepted.isEmpty else { return }
-            await container.remove(accepted)
-            if accepted.count < batch.count { return }
+        guard Date() >= nextUpload, await uploader.isAvailable() else { return }
+        var attempted = Set<String>()
+        while let batch = try? await container.pending(limit: 100, excluding: attempted), !batch.isEmpty {
+            do {
+                let accepted = Set(try await uploader.upload(batch))
+                await container.removeUploaded(batch.filter { accepted.contains($0.recordName) })
+            } catch let error as InterruptedUpload {
+                let accepted = Set(error.accepted)
+                await container.removeUploaded(batch.filter { accepted.contains($0.recordName) })
+                if let delay = error.retryAfter { nextUpload = Date().addingTimeInterval(delay) }
+                flushRequested = false
+                return
+            } catch {
+                return
+            }
+            attempted.formUnion(batch.map(\.recordName))
         }
     }
 

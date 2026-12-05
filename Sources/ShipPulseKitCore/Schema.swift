@@ -52,8 +52,12 @@ public enum Schema {
         case timeEnd
         /// A zlib-compressed ``DailyReport`` as JSON.
         case summary
+        /// The same daily summary bytes in a CloudKit asset when they exceed the inline record limit.
+        case summaryAsset
         /// The zlib-compressed raw MetricKit report JSON.
         case report
+        /// The same raw MetricKit report bytes in a CloudKit asset when they exceed the inline record limit.
+        case reportAsset
         /// The ``DailyReport/schemaVersion`` the summary was written with.
         case schemaVersion
         /// `1` for a TestFlight build, else `0`.
@@ -66,6 +70,8 @@ public enum Schema {
         case durationMs
         /// The zlib-compressed, redacted diagnostic JSON.
         case payload
+        /// The same redacted diagnostic payload bytes in a CloudKit asset when they exceed the inline record limit.
+        case payloadAsset
         /// How ``payload`` is encoded; currently `json+zlib`.
         case payloadEncoding
         /// The sampling rate a record was admitted at, or the rate `SPConfig` publishes.
