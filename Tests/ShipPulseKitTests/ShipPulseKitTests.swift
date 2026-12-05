@@ -517,7 +517,8 @@ private actor RecordingUploader: RecordUploading {
     @Test func runningAppReadsItsOwnExecutable() throws {
         let url = try #require(Bundle.main.executableURL)
         #expect(FileManager.default.isExecutableFile(atPath: url.path))
-        #expect(CloudKitEntitlements.ofRunningApp() == CloudKitEntitlements.of(executable: url))
+        let expected = try #require(CloudKitEntitlements.of(executable: url), "This test requires readable entitlements in the test runner.")
+        #expect(CloudKitEntitlements.ofRunningApp() == expected)
     }
     #endif
 }
