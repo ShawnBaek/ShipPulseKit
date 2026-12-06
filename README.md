@@ -258,8 +258,10 @@ Other options: `collectsMetrics`, `collectsDiagnostics`, `tracksRetention`, `sam
 Remove the old `database:` argument from `Configuration` calls. The SDK reuses the
 existing CloudKit schema. Every tagged release before 0.2.4 wrote to the public database,
 so on first launch the SDK moves records left in the old `ShipPulseKit/Queue` folder into
-the current queue and keeps the existing install ID, first launch and last active day.
-Records older than `maxPendingRecordAge` are dropped as usual. Up to 0.2.2 a path bug kept
+the current queue and keeps the existing install ID, first launch and last active day. A
+device that already ran 0.2.4 or 0.2.5 keeps the newer install ID instead, and its old
+install and active-day records are dropped so it isn't counted twice. Records older than
+`maxPendingRecordAge` are dropped as usual. Up to 0.2.2 a path bug kept
 the SDK from reading that folder, so an updated device can upload weeks of earlier records
 on its first launch.
 

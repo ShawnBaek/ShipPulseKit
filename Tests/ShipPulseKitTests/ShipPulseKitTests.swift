@@ -252,6 +252,27 @@ private func temporaryDirectory() -> URL {
         #expect(!FileManager.default.fileExists(atPath: legacy.path(percentEncoded: false)))
     }
 
+    @Test func dropsLegacyRetentionRecordsOfAReplacedInstall() async throws {
+        // A device that ran 0.2.4 already uploaded a new install; the old ID's retention
+        // records would count it twice. Its metrics still belong to the device.
+        let legacy = temporaryDirectory()
+        let old = PendingRecord(kind: .activeDay, recordName: "active-old", fields: [.installID: .string("legacy-id")], createdAt: Date())
+        let install = PendingRecord(kind: .install, recordName: "install-old", fields: [.installID: .string("legacy-id")], createdAt: Date())
+        let summary = PendingRecord(kind: .metricSummary, recordName: "summary-old", fields: [.installID: .string("legacy-id")], createdAt: Date())
+        try await makeContainer(directory: legacy).enqueue([old, install, summary])
+        let unreadable = legacy.appending(path: "corrupt.json")
+        try Data("not json".utf8).write(to: unreadable)
+        try FileManager.default.setAttributes([.modificationDate: Date() - 7200], ofItemAtPath: unreadable.path(percentEncoded: false))
+        let suite = freshSuite()
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.set("legacy-id", forKey: "ShipPulseKit.installID")
+        defaults.set("public-id", forKey: "ShipPulseKit.public.installID")
+        let container = DataContainer(directory: temporaryDirectory(), legacyDirectory: legacy, maxAge: 3600, maxCount: 500,
+                                      bundleIdentifier: "com.example.app", defaultsSuite: suite)
+        #expect(try await container.pending(limit: 10).map(\.recordName) == ["summary-old"])
+        #expect(!FileManager.default.fileExists(atPath: legacy.path(percentEncoded: false)))
+    }
+
     @Test func legacyMoveRunsBeforeTheFirstRead() async throws {
         let legacy = temporaryDirectory()
         try await makeContainer(directory: legacy).enqueue([record("old")])

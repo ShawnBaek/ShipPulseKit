@@ -101,9 +101,11 @@ actor DataContainer {
     ///
     /// The install ID, first launch and last active day carry over only when the current
     /// keys are empty, so a device that already ran 0.2.4 keeps the identity it uploaded
-    /// with. Queued records that belong to this app move into the current queue; a record
-    /// already queued there under the same name wins. Expired records then fall to the
-    /// usual pruning.
+    /// with. On such a device the legacy install and active-day records name the old ID and
+    /// would count it as a second install, so they're dropped; its metrics and diagnostics
+    /// still move. Other queued records that belong to this app move into the current
+    /// queue; a record already queued there under the same name wins. Expired records then
+    /// fall to the usual pruning, and unreadable legacy files expire by modification date.
     ///
     /// - Returns: The number of queued records moved.
     @discardableResult
@@ -122,15 +124,24 @@ actor DataContainer {
         guard let legacyDirectory, legacyDirectory.standardizedFileURL != directory.standardizedFileURL else { return 0 }
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: legacyDirectory.path(percentEncoded: false)),
-              let files = try? fileManager.contentsOfDirectory(at: legacyDirectory, includingPropertiesForKeys: nil) else { return 0 }
+              let files = try? fileManager.contentsOfDirectory(at: legacyDirectory, includingPropertiesForKeys: [.contentModificationDateKey]) else { return 0 }
         try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let currentInstallID = defaults.string(forKey: Key.installID)
+        let now = Date()
         var moved = 0
         for url in files where url.pathExtension == "json" {
             guard let data = try? Data(contentsOf: url),
-                  let record = try? decoder.decode(PendingRecord.self, from: data),
-                  belongsToThisApp(record) else { continue }
+                  let record = try? decoder.decode(PendingRecord.self, from: data) else {
+                let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+                if now.timeIntervalSince(modified) > maxAge { try? fileManager.removeItem(at: url) }
+                continue
+            }
+            guard belongsToThisApp(record) else { continue }
             let destination = fileURL(for: record.recordName)
-            if fileManager.fileExists(atPath: destination.path(percentEncoded: false)) {
+            if record.kind == .install || record.kind == .activeDay,
+               case .string(let installID)? = record.fields[.installID], let currentInstallID, installID != currentInstallID {
+                try? fileManager.removeItem(at: url)
+            } else if fileManager.fileExists(atPath: destination.path(percentEncoded: false)) {
                 try? fileManager.removeItem(at: url)
             } else if (try? fileManager.moveItem(at: url, to: destination)) != nil {
                 moved += 1
