@@ -213,7 +213,9 @@ private func temporaryDirectory() -> URL {
         #expect(again.isEmpty)
     }
 
-    @Test func publicStateStartsFreshWhenLegacyStateHasNoDatabaseScope() async throws {
+    @Test func publicStateContinuesTheLegacyInstall() async throws {
+        // Every tagged release before 0.2.4 defaulted to the public database, so a fresh
+        // identity would count each updated device as a second install.
         let suite = freshSuite()
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.set("legacy-id", forKey: "ShipPulseKit.installID")
@@ -222,11 +224,75 @@ private func temporaryDirectory() -> URL {
         defaults.set(0.25, forKey: "ShipPulseKit.sampleRate")
         let container = makeContainer(suite: suite)
         let records = await container.updateRetention { RetentionTracker.records(for: $0, at: day("2026-11-01T09:00:00Z"), context: context) }
-        #expect(records.map(\.kind) == [.install, .activeDay])
-        #expect(records.first?.fields[.installID] != .string("legacy-id"))
-        #expect(records.last?.fields[.daysSinceInstall] == .int(0))
+        #expect(records.map(\.kind) == [.activeDay])
+        #expect(records.first?.fields[.installID] == .string("legacy-id"))
+        #expect(records.first?.fields[.daysSinceInstall] == .int(31))
         #expect(await container.sampling().sampleRate == nil)
-        #expect(defaults.string(forKey: "ShipPulseKit.installID") == "legacy-id")
+    }
+
+    @Test func keepsThePublicInstallOverTheLegacyOne() async throws {
+        let suite = freshSuite()
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.set("legacy-id", forKey: "ShipPulseKit.installID")
+        defaults.set("public-id", forKey: "ShipPulseKit.public.installID")
+        #expect(await makeContainer(suite: suite).installID() == "public-id")
+    }
+
+    @Test func movesLegacyQueuedRecordsIntoTheCurrentQueue() async throws {
+        let legacy = temporaryDirectory()
+        try await makeContainer(directory: legacy).enqueue([record("old", at: Date() - 60), record("both", at: Date() - 50)])
+        let directory = temporaryDirectory()
+        let current = record("both", at: Date() - 10, bundleID: "com.example.app")
+        try await makeContainer(directory: directory).enqueue([current])
+        let container = DataContainer(directory: directory, legacyDirectory: legacy, maxAge: 3600, maxCount: 500,
+                                      bundleIdentifier: "com.example.app", defaultsSuite: freshSuite())
+        #expect(await container.migrateLegacyStorageIfNeeded() == 1)
+        #expect(try await container.pending(limit: 10).map(\.recordName) == ["old", "both"])
+        #expect(try await container.pending(limit: 10).last == current)
+        #expect(!FileManager.default.fileExists(atPath: legacy.path(percentEncoded: false)))
+    }
+
+    @Test func dropsLegacyRetentionRecordsOfAReplacedInstall() async throws {
+        // A device that ran 0.2.4 already uploaded a new install; the old ID's retention
+        // records would count it twice. Its metrics still belong to the device.
+        let legacy = temporaryDirectory()
+        let old = PendingRecord(kind: .activeDay, recordName: "active-old", fields: [.installID: .string("legacy-id")], createdAt: Date())
+        let install = PendingRecord(kind: .install, recordName: "install-old", fields: [.installID: .string("legacy-id")], createdAt: Date())
+        let summary = PendingRecord(kind: .metricSummary, recordName: "summary-old", fields: [.installID: .string("legacy-id")], createdAt: Date())
+        try await makeContainer(directory: legacy).enqueue([old, install, summary])
+        let unreadable = legacy.appending(path: "corrupt.json")
+        try Data("not json".utf8).write(to: unreadable)
+        try FileManager.default.setAttributes([.modificationDate: Date() - 7200], ofItemAtPath: unreadable.path(percentEncoded: false))
+        let suite = freshSuite()
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.set("legacy-id", forKey: "ShipPulseKit.installID")
+        defaults.set("public-id", forKey: "ShipPulseKit.public.installID")
+        let container = DataContainer(directory: temporaryDirectory(), legacyDirectory: legacy, maxAge: 3600, maxCount: 500,
+                                      bundleIdentifier: "com.example.app", defaultsSuite: suite)
+        #expect(try await container.pending(limit: 10).map(\.recordName) == ["summary-old"])
+        #expect(!FileManager.default.fileExists(atPath: legacy.path(percentEncoded: false)))
+    }
+
+    @Test func legacyMoveRunsBeforeTheFirstRead() async throws {
+        let legacy = temporaryDirectory()
+        try await makeContainer(directory: legacy).enqueue([record("old")])
+        let container = DataContainer(directory: temporaryDirectory(), legacyDirectory: legacy, maxAge: 3600, maxCount: 500,
+                                      bundleIdentifier: "com.example.app", defaultsSuite: freshSuite())
+        #expect(try await container.pending(limit: 10).map(\.recordName) == ["old"])
+        #expect(await container.migrateLegacyStorageIfNeeded() == 0)
+    }
+
+    @Test func legacyMoveLeavesOtherAppsRecordsAndExpiresOldOnes() async throws {
+        let legacy = temporaryDirectory()
+        try await makeContainer(directory: legacy, maxAge: 86400, bundleIdentifier: nil).enqueue([
+            record("other", bundleID: "com.example.other"),
+            record("stale", at: Date() - 7200, bundleID: "com.example.app"),
+        ])
+        let container = DataContainer(directory: temporaryDirectory(), legacyDirectory: legacy, maxAge: 3600, maxCount: 500,
+                                      bundleIdentifier: "com.example.app", defaultsSuite: freshSuite())
+        #expect(try await container.pending(limit: 10).isEmpty)
+        let left = try FileManager.default.contentsOfDirectory(atPath: legacy.path(percentEncoded: false))
+        #expect(left == ["other.json"])
     }
 
     @Test func samplingRoundTrips() async {
@@ -491,6 +557,24 @@ private actor RecordingUploader: RecordUploading {
         }
         await engine.enqueue(records)
         #expect(await uploader.batches.map(\.count) == [100, 50])
+        #expect(try await container.pendingCount() == 0)
+    }
+
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
+    @MainActor @Test func uploadsRecordsLeftInTheLegacyQueue() async throws {
+        // 0.1.0 through 0.2.2 never read the folder they wrote to, and 0.2.4 moved away
+        // from it, so updated devices held weeks of records that never uploaded.
+        let legacy = temporaryDirectory()
+        let stranded = (0..<3).map { PendingRecord(kind: .activeDay, recordName: "legacy\($0)", fields: [:], createdAt: Date() - 60) }
+        try await DataContainer(directory: legacy, maxAge: 3600, maxCount: 500, bundleIdentifier: context.bundleIdentifier,
+                                defaultsSuite: freshSuite()).enqueue(stranded)
+        let container = DataContainer(directory: temporaryDirectory(), legacyDirectory: legacy, maxAge: 3600, maxCount: 500,
+                                      bundleIdentifier: context.bundleIdentifier, defaultsSuite: freshSuite())
+        let uploader = RecordingUploader()
+        let engine = try Engine(configuration: Configuration(sampling: .fixed(rate: 1)), container: container, uploader: uploader, context: context)
+        await engine.flush()
+        #expect(await uploader.batches.count == 1)
+        #expect(Set(await uploader.batches.flatMap { $0 }) == Set(stranded.map(\.recordName)))
         #expect(try await container.pendingCount() == 0)
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import os
 import ShipPulseKitCore
 #if canImport(UIKit)
 import UIKit
@@ -42,6 +43,7 @@ final class Engine {
         self.configuration = configuration
         // The container filters by the same bundle ID the records are stamped with.
         self.container = container ?? DataContainer(
+            legacyDirectory: DataContainer.legacyQueueDirectory(),
             maxAge: configuration.maxPendingRecordAge,
             maxCount: configuration.maxPendingRecords,
             bundleIdentifier: context.bundleIdentifier
@@ -158,7 +160,11 @@ final class Engine {
             return record
         }
         guard !admitted.isEmpty else { return }
-        try? await container.enqueue(admitted)
+        do {
+            try await container.enqueue(admitted)
+        } catch {
+            Log.upload.error("Couldn't queue \(admitted.count) records: \(CloudKitUploader.describe(error), privacy: .public)")
+        }
         await flush()
     }
 
@@ -181,22 +187,45 @@ final class Engine {
     }
 
     private func drainQueue() async {
-        guard Date() >= nextUpload, await uploader.isAvailable() else { return }
+        guard Date() >= nextUpload else {
+            Log.upload.debug("Uploads wait for CloudKit's retry delay.")
+            return
+        }
+        guard await uploader.isAvailable() else { return }
         var attempted = Set<String>()
-        while let batch = try? await container.pending(limit: 100, excluding: attempted), !batch.isEmpty {
+        while true {
+            let batch: [PendingRecord]
+            do {
+                batch = try await container.pending(limit: 100, excluding: attempted)
+            } catch {
+                Log.upload.error("Couldn't read the upload queue: \(CloudKitUploader.describe(error), privacy: .public)")
+                return
+            }
+            guard !batch.isEmpty else { return }
             do {
                 let accepted = Set(try await uploader.upload(batch))
                 await container.removeUploaded(batch.filter { accepted.contains($0.recordName) })
+                Self.logResult(accepted: accepted.count, of: batch.count)
             } catch let error as InterruptedUpload {
                 let accepted = Set(error.accepted)
                 await container.removeUploaded(batch.filter { accepted.contains($0.recordName) })
                 if let delay = error.retryAfter { nextUpload = Date().addingTimeInterval(delay) }
                 flushRequested = false
+                Log.upload.error("Upload interrupted after \(accepted.count) of \(batch.count) records: \(error.reason, privacy: .public)")
                 return
             } catch {
+                Log.upload.error("Upload failed: \(CloudKitUploader.describe(error), privacy: .public)")
                 return
             }
             attempted.formUnion(batch.map(\.recordName))
+        }
+    }
+
+    private static func logResult(accepted: Int, of total: Int) {
+        if accepted == total {
+            Log.upload.info("Uploaded \(accepted) records.")
+        } else {
+            Log.upload.error("Uploaded \(accepted) of \(total) records; the rest stay queued.")
         }
     }
 
