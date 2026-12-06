@@ -11,6 +11,7 @@ public actor ShipPulseAcquisition {
 
     #if os(iOS)
     private var state: AcquisitionState?
+    private var containerIdentifier: String?
     private var listener: Task<Void, Never>?
     private var working = false
     private var needsFlush = false
@@ -46,16 +47,33 @@ public actor ShipPulseAcquisition {
     }
     #endif
 
-    /// Call on launch and foreground. Transient attribution and upload failures are retried on return.
+    /// Starts reporting to the host app's existing CloudKit container.
+    /// Choose the same identifier as performance monitoring, or pass nil for the first entitled container.
+    /// With no matching CloudKit entitlement, reporting stays inactive and StoreKit works normally.
+    public func start(containerIdentifier: String? = nil) async {
+        #if os(iOS) && !targetEnvironment(simulator)
+        if self.containerIdentifier == nil {
+            self.containerIdentifier = try? AcquisitionCloud.resolveContainerIdentifier(
+                containerIdentifier, entitlements: .ofRunningApp()
+            )
+        }
+        await refresh()
+        #endif
+    }
+
+    /// Retries attribution and pending writes after the app calls `start(containerIdentifier:)`.
     public func refresh() async {
         #if os(iOS) && !targetEnvironment(simulator)
+        guard let containerIdentifier else { return }
         guard !working else { needsFlush = true; return }
         working = true
         defer { working = false }
         guard let verification = try? await AppTransaction.shared,
               case .verified(let app) = verification, app.environment == .production else { return }
         do {
-            _ = try load()
+            if try load().uploadContainerIdentifier != containerIdentifier {
+                try update { $0.useUploadContainer(containerIdentifier) }
+            }
             if listener == nil {
                 listener = Task {
                     for await purchase in Transaction.updates { await self.observe(purchase) }
@@ -81,7 +99,8 @@ public actor ShipPulseAcquisition {
     /// Purchase options for this installation. Callers with an existing account token must keep theirs.
     public func purchaseOptions() -> Set<Product.PurchaseOption> {
         #if os(iOS) && !targetEnvironment(simulator)
-        guard let state = try? load(), state.attribution?.attribution != false else { return [] }
+        guard containerIdentifier != nil, let state = try? load(),
+              state.attribution?.attribution != false else { return [] }
         return [.appAccountToken(state.purchaseToken)]
         #else
         return []
@@ -133,7 +152,8 @@ public actor ShipPulseAcquisition {
         guard let snapshot = state, let attribution = snapshot.attribution,
               let campaign = attribution.campaignId, let bundle = Bundle.main.bundleIdentifier,
               !snapshot.pending.isEmpty else { return }
-        let container = try AcquisitionCloud.container()
+        guard let containerIdentifier else { return }
+        let container = try AcquisitionCloud.container(identifier: containerIdentifier)
         guard try await container.accountStatus() == .available else { return }
         for stage in snapshot.pending {
             let id = CKRecord.ID(recordName: snapshot.recordName(for: stage))
