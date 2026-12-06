@@ -227,6 +227,9 @@ Use this optional role to change sampling rates (`SPConfig`) or delete old recor
   - Check the container (step 2).
   - Check that the device is signed in to iCloud.
   - Check the app's log for the `start()` error.
+  - Filter Console by subsystem `ShipPulseKit`, category `Upload`. It logs a missing iCloud
+    account, CloudKit error codes per rejected record type, and how many records each
+    batch uploaded.
   - Check the log for "ShipPulseKit is off". On an OS seed that lacks part of the Swift
     MetricKit API, the SDK turns itself off. The app runs normally, and no change is needed.
 

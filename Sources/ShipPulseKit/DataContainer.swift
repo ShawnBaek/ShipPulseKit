@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The single owner of everything ShipPulseKit keeps on the device.
 ///
@@ -16,6 +17,8 @@ import Foundation
 /// with the host app's own and would need migrations.
 actor DataContainer {
     private let directory: URL
+    private let legacyDirectory: URL?
+    private var migratedLegacyStorage = false
     private let maxAge: TimeInterval
     private let maxCount: Int
     private let bundleIdentifier: String?
@@ -33,11 +36,22 @@ actor DataContainer {
         static let configFetchedAt = "ShipPulseKit.public.configFetchedAt"
     }
 
+    /// Keys 0.1.0 through 0.2.3 wrote. Every tagged release of those defaulted to the public
+    /// database, so their identity carries over to the public keys.
+    private enum LegacyKey {
+        static let installID = "ShipPulseKit.installID"
+        static let firstLaunch = "ShipPulseKit.firstLaunch"
+        static let lastActiveDay = "ShipPulseKit.lastActiveDay"
+    }
+
     /// Creates a container.
     ///
     /// - Parameters:
     ///   - directory: Where pending records are stored. Production uses
     ///     ``defaultDirectory()``; tests pass a temporary one.
+    ///   - legacyDirectory: The queue 0.1.0 through 0.2.3 wrote to. Its records move into
+    ///     `directory` on first use. Production passes ``legacyQueueDirectory()``; `nil`
+    ///     skips the move, so tests never touch the real one.
     ///   - maxAge: Pending records older than this are dropped.
     ///   - maxCount: The most pending records kept; the oldest go first.
     ///   - bundleIdentifier: The app whose records this container reads. Unsandboxed macOS
@@ -49,23 +63,85 @@ actor DataContainer {
     ///     rather than sharing one with its caller.
     init(
         directory: URL = DataContainer.defaultDirectory(),
+        legacyDirectory: URL? = nil,
         maxAge: TimeInterval,
         maxCount: Int,
         bundleIdentifier: String? = Bundle.main.bundleIdentifier,
         defaultsSuite: String? = nil
     ) {
         self.directory = directory
+        self.legacyDirectory = legacyDirectory
         self.maxAge = maxAge
         self.maxCount = maxCount
         self.bundleIdentifier = bundleIdentifier
         self.defaults = defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
     }
 
-    /// A queue for public records. Files in the legacy queue may have been intended for
-    /// either database scope, so they stay in their original directory.
+    /// `Application Support/ShipPulseKit/PublicQueue`, the queue since 0.2.4.
     static func defaultDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         return base.appending(path: "ShipPulseKit/PublicQueue", directoryHint: .isDirectory)
+    }
+
+    /// `Application Support/ShipPulseKit/Queue`, the queue of 0.1.0 through 0.2.3.
+    ///
+    /// Up to 0.2.2 the SDK looked for this folder with a percent-encoded path, never found
+    /// it and so never uploaded or pruned what it wrote there; 0.2.4 switched folders. On
+    /// an updated device it can hold weeks of records nobody reads, so
+    /// ``migrateLegacyStorageIfNeeded()`` moves them into the current queue.
+    static func legacyQueueDirectory() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        return base.appending(path: "ShipPulseKit/Queue", directoryHint: .isDirectory)
+    }
+
+    // MARK: Legacy storage
+
+    /// Moves state that 0.1.0 through 0.2.3 left behind into the current keys and queue,
+    /// once per container.
+    ///
+    /// The install ID, first launch and last active day carry over only when the current
+    /// keys are empty, so a device that already ran 0.2.4 keeps the identity it uploaded
+    /// with. Queued records that belong to this app move into the current queue; a record
+    /// already queued there under the same name wins. Expired records then fall to the
+    /// usual pruning.
+    ///
+    /// - Returns: The number of queued records moved.
+    @discardableResult
+    func migrateLegacyStorageIfNeeded() -> Int {
+        guard !migratedLegacyStorage else { return 0 }
+        migratedLegacyStorage = true
+        if defaults.string(forKey: Key.installID) == nil, let legacyID = defaults.string(forKey: LegacyKey.installID) {
+            defaults.set(legacyID, forKey: Key.installID)
+            if let firstLaunch = defaults.object(forKey: LegacyKey.firstLaunch) as? Date {
+                defaults.set(firstLaunch, forKey: Key.firstLaunch)
+            }
+            if let lastActiveDay = defaults.string(forKey: LegacyKey.lastActiveDay) {
+                defaults.set(lastActiveDay, forKey: Key.lastActiveDay)
+            }
+        }
+        guard let legacyDirectory, legacyDirectory.standardizedFileURL != directory.standardizedFileURL else { return 0 }
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: legacyDirectory.path(percentEncoded: false)),
+              let files = try? fileManager.contentsOfDirectory(at: legacyDirectory, includingPropertiesForKeys: nil) else { return 0 }
+        try? fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        var moved = 0
+        for url in files where url.pathExtension == "json" {
+            guard let data = try? Data(contentsOf: url),
+                  let record = try? decoder.decode(PendingRecord.self, from: data),
+                  belongsToThisApp(record) else { continue }
+            let destination = fileURL(for: record.recordName)
+            if fileManager.fileExists(atPath: destination.path(percentEncoded: false)) {
+                try? fileManager.removeItem(at: url)
+            } else if (try? fileManager.moveItem(at: url, to: destination)) != nil {
+                moved += 1
+            }
+        }
+        // Removes the folder only once nothing else, such as another app's records, is left.
+        if (try? fileManager.contentsOfDirectory(atPath: legacyDirectory.path(percentEncoded: false)))?.isEmpty == true {
+            try? fileManager.removeItem(at: legacyDirectory)
+        }
+        if moved > 0 { Log.upload.notice("Moved \(moved) records from the legacy queue.") }
+        return moved
     }
 
     // MARK: Install and retention state
@@ -77,6 +153,7 @@ actor DataContainer {
     ///
     /// - Returns: A UUID string, stable until the app is deleted.
     func installID() -> String {
+        migrateLegacyStorageIfNeeded()
         if let existing = defaults.string(forKey: Key.installID) { return existing }
         let id = UUID().uuidString
         defaults.set(id, forKey: Key.installID)
@@ -143,6 +220,7 @@ actor DataContainer {
     /// - Throws: A file-system error if the directory or a file can't be written.
     func enqueue(_ records: [PendingRecord]) throws {
         guard !records.isEmpty else { return }
+        migrateLegacyStorageIfNeeded()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for record in records {
             let data = try encoder.encode(record)
@@ -162,6 +240,7 @@ actor DataContainer {
     /// - Returns: Up to `limit` records, oldest first.
     /// - Throws: A file-system error if the directory can't be read.
     func pending(limit: Int, excluding attempted: Set<String> = []) throws -> [PendingRecord] {
+        migrateLegacyStorageIfNeeded()
         try prune(now: Date())
         return try load().filter { !attempted.contains($0.recordName) }.sorted { $0.createdAt < $1.createdAt }.prefix(limit).map { $0 }
     }
@@ -190,7 +269,8 @@ actor DataContainer {
     /// - Returns: How many pending records are on disk.
     /// - Throws: A file-system error if the directory can't be read.
     func pendingCount() throws -> Int {
-        try load().count
+        migrateLegacyStorageIfNeeded()
+        return try load().count
     }
 
     /// Drops records older than the maximum age, then the oldest beyond the maximum count.

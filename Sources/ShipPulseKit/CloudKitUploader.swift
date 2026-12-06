@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import os
 import ShipPulseKitCore
 import ShipPulseKitObjC
 
@@ -13,6 +14,8 @@ struct RemoteSamplingConfig: Sendable, Equatable {
 struct InterruptedUpload: Error {
     let accepted: [String]
     let retryAfter: TimeInterval?
+    /// What stopped the request, for the log: a CloudKit error code, never record contents.
+    var reason = "transport failure"
 }
 
 /// The transport that delivers queued records.
@@ -85,7 +88,26 @@ struct CloudKitUploader: RecordUploading {
     /// Writing to a public database still requires an iCloud account, so records stay
     /// queued until there is one.
     func isAvailable() async -> Bool {
-        (try? await container.accountStatus()) == .available
+        do {
+            let status = try await container.accountStatus()
+            if status != .available { Log.upload.notice("Uploads wait for an iCloud account (status \(status.rawValue, privacy: .public)).") }
+            return status == .available
+        } catch {
+            Log.upload.error("Couldn't read the iCloud account status: \(Self.describe(error), privacy: .public)")
+            return false
+        }
+    }
+
+    /// A log-safe description of an upload error: the CloudKit code, not the message, which
+    /// can quote record names.
+    static func describe(_ error: any Error) -> String {
+        guard let error = error as? CKError else {
+            let error = error as NSError
+            return "\(error.domain) \(error.code)"
+        }
+        var text = "CKError \(error.code.rawValue)"
+        if let retry = error.retryAfterSeconds { text += ", retry after \(Int(retry))s" }
+        return text
     }
 
     typealias SaveResults = [CKRecord.ID: Result<CKRecord, any Error>]
@@ -109,7 +131,7 @@ struct CloudKitUploader: RecordUploading {
         do {
             try await uploadBatch(records, accepted: &accepted, send: send)
         } catch {
-            throw InterruptedUpload(accepted: accepted, retryAfter: (error as? CKError)?.retryAfterSeconds)
+            throw InterruptedUpload(accepted: accepted, retryAfter: (error as? CKError)?.retryAfterSeconds, reason: describe(error))
         }
         return accepted
     }
@@ -140,7 +162,10 @@ struct CloudKitUploader: RecordUploading {
             switch results[CKRecord.ID(recordName: record.recordName)] {
             case .success?: accepted.append(record.recordName)
             case .failure(let error as CKError)? where isSizeLimit(error, records: [record]): oversized.append(record)
-            default: break
+            case .failure(let error)?:
+                Log.upload.error("CloudKit rejected a \(record.kind.recordType, privacy: .public) record: \(describe(error), privacy: .public)")
+            case nil:
+                Log.upload.error("CloudKit returned no result for a \(record.kind.recordType, privacy: .public) record.")
             }
         }
         if let error = transportFailure(in: results) { throw error }

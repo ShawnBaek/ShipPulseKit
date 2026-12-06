@@ -215,6 +215,10 @@ func application(_ application: UIApplication,
 }
 ```
 
+Upload problems never surface as errors in the app. To see why records stay queued, filter
+Console (or `log stream --predicate 'subsystem == "ShipPulseKit"'`) by the `ShipPulseKit`
+subsystem: it logs a missing iCloud account, CloudKit error codes and each batch's count.
+
 Starting the SDK enables the platform's supported collection. For automatic UIKit screen
 tracking, ShipPulseKit swizzles
 `UIViewController.viewDidAppear(_:)` to report each content view controller's class name.
@@ -252,9 +256,12 @@ Other options: `collectsMetrics`, `collectsDiagnostics`, `tracksRetention`, `sam
 ### Upgrading from 0.2.x
 
 Remove the old `database:` argument from `Configuration` calls. The SDK reuses the
-existing CloudKit schema. Older SDKs stored queued records without their database scope.
-Those files stay in the legacy local queue. The public-only SDK starts a fresh queue and
-retention identity for each upgraded installation.
+existing CloudKit schema. Every tagged release before 0.2.4 wrote to the public database,
+so on first launch the SDK moves records left in the old `ShipPulseKit/Queue` folder into
+the current queue and keeps the existing install ID, first launch and last active day.
+Records older than `maxPendingRecordAge` are dropped as usual. Up to 0.2.2 a path bug kept
+the SDK from reading that folder, so an updated device can upload weeks of earlier records
+on its first launch.
 
 ## CloudKit record examples
 
