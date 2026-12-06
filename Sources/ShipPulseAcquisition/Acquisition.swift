@@ -31,6 +31,14 @@ struct AcquisitionState: Codable, Sendable {
     var attribution: AppleAttribution?
     var stages: Set<AcquisitionStage> = [.install]
     var uploaded: Set<AcquisitionStage> = []
+    var uploadContainerIdentifier: String?
+
+    mutating func useUploadContainer(_ identifier: String) {
+        guard uploadContainerIdentifier != identifier else { return }
+        // Older state stored receipts for uploads to the former shared container.
+        uploaded.removeAll()
+        uploadContainerIdentifier = identifier
+    }
 
     init(now: Date) {
         installKey = UUID()

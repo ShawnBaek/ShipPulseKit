@@ -165,7 +165,7 @@ without metrics.
 ## 2. Install
 
 ```swift
-.package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.2.4")
+.package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.2.5")
 ```
 
 ### Apple Ads attribution
@@ -175,15 +175,20 @@ On iOS 17 and later, participating apps can select the `ShipPulseKit` product an
 ```swift
 import ShipPulseKit
 
-// Call on launch or when the app returns to the foreground.
-await ShipPulseKit.acquisition.refresh()
+// Call on launch. Call refresh() when the app returns to the foreground.
+await ShipPulseKit.acquisition.start()
 ```
 
 Use `ShipPulseKit.acquisition.purchase(_:)` for a StoreKit purchase, or use
 `purchaseOptions()` and `observe(_:)` with a StoreKit paywall. The host still
-verifies the transaction, grants access and finishes it. Acquisition requires
-the shared acquisition CloudKit container entitlement. Existing metrics APIs
-require OS 27 and keep their separate `ShipPulseKit.start()` entry point.
+verifies the transaction, grants access and finishes it. Acquisition uses the
+first existing CloudKit container in the host’s entitlements. If you pass a custom
+container to `ShipPulseKit.start`, pass the same identifier to
+`ShipPulseKit.acquisition.start(containerIdentifier:)`. When upgrading from 0.2.4, replace
+the first `refresh()` call with `start()` to select the destination before uploading. Add the
+[`SPAcquisitionStage` schema](CloudKit/Acquisition.ckdb) to that container’s public
+database. StoreKit continues to work in apps without an existing CloudKit container.
+The metrics APIs require OS 27 and keep their separate `ShipPulseKit.start()` entry point.
 
 ## 3. Start
 

@@ -1,0 +1,18 @@
+DEFINE SCHEMA
+
+    CREATE ROLE ShipPulseAdmin;
+
+    RECORD TYPE SPAcquisitionStage (
+        "___recordID" REFERENCE QUERYABLE,
+        bundleID STRING QUERYABLE,
+        campaignID INT64,
+        adGroupID INT64,
+        keywordID INT64,
+        country STRING,
+        conversionType STRING,
+        cohortDate TIMESTAMP QUERYABLE SORTABLE,
+        stage STRING,
+        GRANT CREATE TO "_icloud",
+        GRANT READ TO "_creator",
+        GRANT READ TO ShipPulseAdmin
+    );
