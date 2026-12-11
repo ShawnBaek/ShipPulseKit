@@ -15,7 +15,7 @@ public enum Schema {
         case metricSummary = "SPMetricSummary"
         /// One MetricKit diagnostic (crash, hang, launch, CPU, disk, memory) with call stacks.
         case diagnosticPayload = "SPDiagnosticPayload"
-        /// One per install, written on first launch.
+        /// One per install, queued from the first launch until CloudKit accepts it.
         case install = "SPInstall"
         /// One per install per UTC day the app is opened.
         case activeDay = "SPActiveDay"

@@ -177,6 +177,11 @@ struct CloudKitUploader: RecordUploading {
     /// Deterministic IDs may already exist after redelivery or a lost acknowledgement.
     /// Apply the new representation to the server version so obsolete assets and bytes
     /// are cleared without introducing undeployed keys into a legacy container.
+    ///
+    /// An install record that already exists counts as saved and is left as it is. The SDK
+    /// queues it again until one is acknowledged, so overwriting would rewrite the device
+    /// fields of every install already uploaded, and fail for good when another iCloud
+    /// account created it.
     private static func saveResolvingConflicts(
         _ records: [CKRecord], send: ([CKRecord]) async throws -> SaveResults
     ) async throws -> SaveResults {
@@ -186,6 +191,10 @@ struct CloudKitUploader: RecordUploading {
             guard case .failure(let error as CKError)? = results[record.recordID],
                   error.code == .serverRecordChanged, let server = error.serverRecord,
                   server.recordID == record.recordID, server.recordType == record.recordType else { continue }
+            if record.recordType == Schema.RecordType.install.rawValue {
+                results[record.recordID] = .success(server)
+                continue
+            }
             for key in server.allKeys() where Schema.Field(rawValue: key) != nil && record[key] == nil {
                 server[key] = nil
             }

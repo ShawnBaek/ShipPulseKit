@@ -31,6 +31,7 @@ actor DataContainer {
         static let installID = "ShipPulseKit.public.installID"
         static let firstLaunch = "ShipPulseKit.public.firstLaunch"
         static let lastActiveDay = "ShipPulseKit.public.lastActiveDay"
+        static let installUploaded = "ShipPulseKit.public.installUploaded"
         static let sampleRate = "ShipPulseKit.public.sampleRate"
         static let diagnosticSampleRate = "ShipPulseKit.public.diagnosticSampleRate"
         static let configFetchedAt = "ShipPulseKit.public.configFetchedAt"
@@ -183,7 +184,8 @@ actor DataContainer {
         let stored = RetentionTracker.State(
             installID: installID(),
             firstLaunch: defaults.object(forKey: Key.firstLaunch) as? Date,
-            lastActiveDay: defaults.string(forKey: Key.lastActiveDay)
+            lastActiveDay: defaults.string(forKey: Key.lastActiveDay),
+            installUploaded: defaults.bool(forKey: Key.installUploaded)
         )
         let (result, state) = update(stored)
         if state.firstLaunch != stored.firstLaunch { defaults.set(state.firstLaunch, forKey: Key.firstLaunch) }
@@ -256,8 +258,18 @@ actor DataContainer {
         return try load().filter { !attempted.contains($0.recordName) }.sorted { $0.createdAt < $1.createdAt }.prefix(limit).map { $0 }
     }
 
-    /// A redelivered report can replace a file while its previous contents are uploading.
+    /// Removes records CloudKit accepted, and remembers when one was this install's
+    /// `SPInstall` record so ``RetentionTracker`` stops queueing it.
+    ///
+    /// A redelivered report can replace a file while its previous contents are uploading,
+    /// so only a file that still holds the uploaded record is deleted.
+    ///
+    /// - Parameter records: The records CloudKit accepted.
     func removeUploaded(_ records: [PendingRecord]) {
+        if let installID = defaults.string(forKey: Key.installID),
+           records.contains(where: { $0.kind == .install && $0.recordName == RetentionTracker.installRecordName(installID) }) {
+            defaults.set(true, forKey: Key.installUploaded)
+        }
         for record in records {
             let url = fileURL(for: record.recordName)
             guard let data = try? Data(contentsOf: url),

@@ -7,7 +7,11 @@ The record types and indexes are defined in [CloudKitSchema.md](CloudKitSchema.m
 
 ## SPInstall
 
-The SDK creates one record on the first launch of an install.
+The SDK creates one record per install. It queues the record on the first launch and again
+on each launch until CloudKit accepts it, because a queued copy can expire before upload.
+Every attempt uses the same record name and `firstLaunch`, and a record that already exists
+counts as uploaded and is left unchanged, so the device fields describe the launch that
+first uploaded it.
 
 ```json
 {

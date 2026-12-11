@@ -24,20 +24,34 @@ private func day(_ iso: String) -> Date {
         #expect(state == RetentionTracker.State(installID: "abc", firstLaunch: day("2026-11-01T09:00:00Z"), lastActiveDay: "2026-11-01"))
     }
 
-    @Test func sameDayEmitsNothing() {
-        let (_, state) = RetentionTracker.records(for: fresh, at: day("2026-11-01T09:00:00Z"), context: context)
+    @Test func sameDayEmitsNothingOnceTheInstallIsUploaded() {
+        var (_, state) = RetentionTracker.records(for: fresh, at: day("2026-11-01T09:00:00Z"), context: context)
+        state.installUploaded = true
         let (records, unchanged) = RetentionTracker.records(for: state, at: day("2026-11-01T22:00:00Z"), context: context)
         #expect(records.isEmpty)
         #expect(unchanged == state)
     }
 
     @Test func laterDayEmitsActiveDayWithDayIndex() {
-        let (first, state) = RetentionTracker.records(for: fresh, at: day("2026-11-01T09:00:00Z"), context: context)
+        var (first, state) = RetentionTracker.records(for: fresh, at: day("2026-11-01T09:00:00Z"), context: context)
+        state.installUploaded = true
         let (later, _) = RetentionTracker.records(for: state, at: day("2026-11-08T09:00:00Z"), context: context)
         #expect(later.map(\.kind) == [.activeDay])
         #expect(later[0].fields[.daysSinceInstall] == .int(7))
         #expect(later[0].fields[.installID] == first[0].fields[.installID])
         #expect(later[0].recordName == "active-abc-2026-11-08")
+    }
+
+    @Test func requeuesTheInstallUntilCloudKitAcceptsIt() {
+        // A queued install can expire before upload, as the ones 0.1.0 through 0.2.2 queued
+        // but never sent did, so it's queued again with the original first launch.
+        let (_, state) = RetentionTracker.records(for: fresh, at: day("2026-11-01T09:00:00Z"), context: context)
+        let (records, next) = RetentionTracker.records(for: state, at: day("2026-12-07T09:00:00Z"), context: context)
+        #expect(records.map(\.kind) == [.install, .activeDay])
+        #expect(records[0].recordName == "install-abc")
+        #expect(records[0].fields[.firstLaunch] == .date(day("2026-11-01T09:00:00Z")))
+        #expect(records[0].createdAt == day("2026-12-07T09:00:00Z"))
+        #expect(next.firstLaunch == day("2026-11-01T09:00:00Z"))
     }
 
     @Test func daysAreUTC() {
@@ -209,8 +223,14 @@ private func temporaryDirectory() -> URL {
         #expect(first.count == 2)
         #expect(defaults.object(forKey: "ShipPulseKit.public.firstLaunch") as? Date == launch)
         #expect(defaults.string(forKey: "ShipPulseKit.public.lastActiveDay") == "2026-11-01")
+        // Until CloudKit accepts the install, a same-day launch queues only the install again.
         let again = await makeContainer(suite: suite).updateRetention { RetentionTracker.records(for: $0, at: launch + 3600, context: context) }
-        #expect(again.isEmpty)
+        #expect(again.map(\.kind) == [.install])
+        #expect(again.first?.recordName == first.first?.recordName)
+        await makeContainer(suite: suite).removeUploaded(again)
+        #expect(defaults.bool(forKey: "ShipPulseKit.public.installUploaded"))
+        let later = await makeContainer(suite: suite).updateRetention { RetentionTracker.records(for: $0, at: launch + 7200, context: context) }
+        #expect(later.isEmpty)
     }
 
     @Test func publicStateContinuesTheLegacyInstall() async throws {
@@ -224,10 +244,26 @@ private func temporaryDirectory() -> URL {
         defaults.set(0.25, forKey: "ShipPulseKit.sampleRate")
         let container = makeContainer(suite: suite)
         let records = await container.updateRetention { RetentionTracker.records(for: $0, at: day("2026-11-01T09:00:00Z"), context: context) }
-        #expect(records.map(\.kind) == [.activeDay])
-        #expect(records.first?.fields[.installID] == .string("legacy-id"))
-        #expect(records.first?.fields[.daysSinceInstall] == .int(31))
+        // The legacy install record may have expired in the queue, so it's queued again.
+        #expect(records.map(\.kind) == [.install, .activeDay])
+        #expect(records.allSatisfy { $0.fields[.installID] == .string("legacy-id") })
+        #expect(records[0].fields[.firstLaunch] == .date(day("2026-10-01T00:00:00Z")))
+        #expect(records[1].fields[.daysSinceInstall] == .int(31))
         #expect(await container.sampling().sampleRate == nil)
+    }
+
+    @Test func stopsRequeueingTheInstallOnceCloudKitAcceptsIt() async throws {
+        let container = makeContainer()
+        let first = await container.updateRetention { RetentionTracker.records(for: $0, at: day("2026-11-01T09:00:00Z"), context: context) }
+        let install = try #require(first.first { $0.kind == .install })
+        try await container.enqueue(first)
+        // Another record's acknowledgement doesn't count.
+        await container.removeUploaded(first.filter { $0.kind != .install })
+        let retry = await container.updateRetention { RetentionTracker.records(for: $0, at: day("2026-11-02T09:00:00Z"), context: context) }
+        #expect(retry.map(\.kind) == [.install, .activeDay])
+        await container.removeUploaded([install])
+        let later = await container.updateRetention { RetentionTracker.records(for: $0, at: day("2026-11-03T09:00:00Z"), context: context) }
+        #expect(later.map(\.kind) == [.activeDay])
     }
 
     @Test func keepsThePublicInstallOverTheLegacyOne() async throws {
@@ -434,6 +470,25 @@ private func temporaryDirectory() -> URL {
         #expect(saved == ["r0"])
         let url = try #require(staged)
         #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func anInstallAlreadyInCloudKitCountsAsSavedAndIsLeftAlone() async throws {
+        // The install is queued again until acknowledged, so overwriting would rewrite the
+        // device fields of installs already uploaded, or fail forever under another iCloud account.
+        let pending = PendingRecord(kind: .install, recordName: "install-abc",
+                                    fields: [.installID: .string("abc"), .appVersion: .string("3.0")], createdAt: Date())
+        let server = CKRecord(recordType: "SPInstall", recordID: CKRecord.ID(recordName: "install-abc"))
+        server["appVersion"] = "1.0" as CKRecordValue
+        var calls = 0
+        let saved = try await CloudKitUploader.uploadSplitting([pending]) { records in
+            let record = try #require(records.first)
+            calls += 1
+            let conflict = CKError(.serverRecordChanged, userInfo: [CKRecordChangedErrorServerRecordKey: server])
+            return [record.recordID: .failure(conflict)]
+        }
+        #expect(calls == 1)
+        #expect(saved == ["install-abc"])
+        #expect(server["appVersion"] as? String == "1.0")
     }
 
     @Test func redeliveryClearsOldPayloadFieldsAndPreservesUnknownServerFields() async throws {

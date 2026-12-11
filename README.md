@@ -263,7 +263,9 @@ device that already ran 0.2.4 or 0.2.5 keeps the newer install ID instead, and i
 install and active-day records are dropped so it isn't counted twice. Records older than
 `maxPendingRecordAge` are dropped as usual. Up to 0.2.2 a path bug kept
 the SDK from reading that folder, so an updated device can upload weeks of earlier records
-on its first launch.
+on its first launch. The install record is queued again until CloudKit accepts it, so an
+install whose old record expired in the queue is still counted, with its original first
+launch.
 
 ## CloudKit record examples
 
