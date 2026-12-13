@@ -1,15 +1,33 @@
-# ShipPulseKit
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme-design/cover-dark.png">
+  <img src="docs/readme-design/cover.png" width="936" alt="ShipPulseKit">
+</picture>
 
-Drop-in Swift package that sends your app's MetricKit vitals, hitches, diagnostics and
-anonymous retention to **your own CloudKit container**. There is no server.
-Records go to the container's public database, where
-[ShipPulse](https://github.com/ShawnBaek/ShipPulse) can aggregate them across users.
+**See how your app performs on real devices.**
 
-ShipPulseKit collects Apple's MetricKit reports, marks screens and regions for attribution,
-and records anonymous retention.
+ShipPulseKit sends MetricKit reports, diagnostics and retention data to your own CloudKit public database. You don’t need to run a server.
 
-MetricKit and retention require iOS, iPadOS, macOS, watchOS or visionOS 27+. Apple Ads attribution supports iOS and iPadOS 17+. Use a physical device to verify
-MetricKit delivery.
+<p><a href="#1-enable-cloudkit">Set up CloudKit</a> · <a href="#2-install">Install</a> · <a href="#3-start">Start</a> · <a href="#samples">Samples</a> · <a href="#privacy">Privacy</a></p>
+
+## Before you start
+
+MetricKit and retention need iOS, iPadOS, macOS, watchOS or visionOS 27 or later. Use a physical device to check delivery. Apple Ads attribution works separately on iOS and iPadOS 17 or later.
+
+> **Using an existing container?** Export the Development schema and merge the ShipPulseKit definitions before importing. A schema import replaces the entire schema. [Check the setup steps](docs/CloudKitSchema.md#installing-the-schema).
+
+Once you’ve set up the schema and added the package, call this when your app launches.
+
+```swift
+import ShipPulseKit
+
+do {
+    try ShipPulseKit.start()
+} catch {
+    print(error.localizedDescription)
+}
+```
+
+Check the public database in Development for records from a debug build. [ShipPulse](https://github.com/ShawnBaek/ShipPulse) can aggregate them across users.
 
 MetricKit is weak-linked, so an OS seed that lacks part of its Swift API can't crash your app
 at launch. There, `start()` does nothing and the other APIs have no effect. You don't need a
@@ -21,54 +39,6 @@ missing symbol, your own reference still has to be weak-linked.
 that folder into your project's agent skills (for Claude Code, `.claude/skills/`). It walks
 the agent through choosing the container, starting the SDK, installing the CloudKit schema
 safely, and checking that records arrive.
-
-## MetricKit coverage
-
-✅ means the SDK maps the Swift MetricKit result when the OS delivers it. Xcode 27.2's
-iOS SDK defines 30 metric cases and six diagnostic cases.
-
-| Status | Record | Category | Apple MetricKit results |
-| --- | --- | --- | --- |
-| ✅ | `SPMetricSummary` | Launch and responsiveness | `timeToFirstDraw`, `optimizedTimeToFirstDraw`, `extendedLaunch`, `applicationResumeTime`, `hangTime`, `hitchTime` |
-| ✅ | `SPMetricSummary` | Termination and signposts | `foregroundTermination`, `backgroundTermination`, `signpostInterval` |
-| ✅ | `SPMetricSummary` | Activity and location | `totalForegroundTime`, `totalBackgroundTime`, `totalBackgroundAudioTime`, `totalBackgroundLocationTime`, `locationActivityTime` |
-| ✅ | `SPMetricSummary` | CPU, GPU, and memory | `cpuTime`, `cpuInstructionsCount`, `gpuTime`, `peakMemory`, `suspendedMemory` |
-| ✅ | `SPMetricSummary` | Network | `totalWiFiUpload`, `totalWiFiDownload`, `totalCellularUpload`, `totalCellularDownload`, `cellularConditionTime` |
-| ✅ | `SPMetricSummary` | Disk | `logicalDiskWrites`, `totalFileCount`, `totalFileSize`, `totalDiskSpaceCapacity` |
-| ✅ | `SPMetricSummary` | Display and Metal | `pixelLuminance`, `metalFrameRate` |
-| ✅ | `SPDiagnosticPayload` | Diagnostics | `crash`, `hang`, `appLaunch`, `cpuException`, `diskWriteException`, `memoryException` |
-
-| Platform | Metrics | Diagnostics | Install and active-day records |
-| --- | --- | --- | --- |
-| iOS / iPadOS | ✅ 30 | ✅ 6 | ✅ |
-| macOS | ✅ 16 | ✅ 5 | ✅ |
-| visionOS | ❌ | ✅ 4 | ✅ |
-| watchOS | ❌ | ❌ | ✅ |
-
-On watchOS 27, ShipPulseKit runs on `arm64` watches and uploads retention records to the
-host app’s CloudKit container. [Apple Watch compatibility](https://support.apple.com/en-us/108926)
-
-- ⚠️ **Payload only.** Additional interval entries are kept in the raw metric report when
-  available. Crash details such as `exceptionCode` and call stacks are stored in the
-  redacted diagnostic payload. The structured metric summary covers full-day and per-state
-  values, and CloudKit exposes selected diagnostic fields for queries.
-- ❌ **Unsupported.** The SDK does not collect through legacy `MXMetricManager`. Apple
-  removed the standalone `scrollHitchTime` result from the Swift API. The SDK marks scroll
-  regions with signposts for hitch attribution.
-
-[Apple MetricKit reference](https://developer.apple.com/documentation/metrickit)
-
-## Architecture
-
-![ShipPulseKit architecture](docs/design/architecture.png)
-
-- **Collectors** turn MetricKit reports and app launches into records.
-- **Engine** applies per-install upload sampling and hands records to **DataContainer**, the only owner of
-  on-device state: pending records and a few UserDefaults keys.
-- **CloudKitUploader** saves pending records to your CloudKit container. A record leaves the
-  device only after CloudKit accepts it.
-
-Source: [docs/design/ShipPulseKit-Architecture.sketch](docs/design/ShipPulseKit-Architecture.sketch).
 
 ## 1. Enable CloudKit
 
@@ -165,7 +135,7 @@ without metrics.
 ## 2. Install
 
 ```swift
-.package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.2.5")
+.package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.2.7")
 ```
 
 ### Apple Ads attribution
@@ -266,6 +236,54 @@ the SDK from reading that folder, so an updated device can upload weeks of earli
 on its first launch. The install record is queued again until CloudKit accepts it, so an
 install whose old record expired in the queue is still counted, with its original first
 launch.
+
+## MetricKit coverage
+
+✅ means the SDK maps the Swift MetricKit result when the OS delivers it. Xcode 27.2's
+iOS SDK defines 30 metric cases and six diagnostic cases.
+
+| Status | Record | Category | Apple MetricKit results |
+| --- | --- | --- | --- |
+| ✅ | `SPMetricSummary` | Launch and responsiveness | `timeToFirstDraw`, `optimizedTimeToFirstDraw`, `extendedLaunch`, `applicationResumeTime`, `hangTime`, `hitchTime` |
+| ✅ | `SPMetricSummary` | Termination and signposts | `foregroundTermination`, `backgroundTermination`, `signpostInterval` |
+| ✅ | `SPMetricSummary` | Activity and location | `totalForegroundTime`, `totalBackgroundTime`, `totalBackgroundAudioTime`, `totalBackgroundLocationTime`, `locationActivityTime` |
+| ✅ | `SPMetricSummary` | CPU, GPU, and memory | `cpuTime`, `cpuInstructionsCount`, `gpuTime`, `peakMemory`, `suspendedMemory` |
+| ✅ | `SPMetricSummary` | Network | `totalWiFiUpload`, `totalWiFiDownload`, `totalCellularUpload`, `totalCellularDownload`, `cellularConditionTime` |
+| ✅ | `SPMetricSummary` | Disk | `logicalDiskWrites`, `totalFileCount`, `totalFileSize`, `totalDiskSpaceCapacity` |
+| ✅ | `SPMetricSummary` | Display and Metal | `pixelLuminance`, `metalFrameRate` |
+| ✅ | `SPDiagnosticPayload` | Diagnostics | `crash`, `hang`, `appLaunch`, `cpuException`, `diskWriteException`, `memoryException` |
+
+| Platform | Metrics | Diagnostics | Install and active-day records |
+| --- | --- | --- | --- |
+| iOS / iPadOS | ✅ 30 | ✅ 6 | ✅ |
+| macOS | ✅ 16 | ✅ 5 | ✅ |
+| visionOS | ❌ | ✅ 4 | ✅ |
+| watchOS | ❌ | ❌ | ✅ |
+
+On watchOS 27, ShipPulseKit runs on `arm64` watches and uploads retention records to the
+host app’s CloudKit container. [Apple Watch compatibility](https://support.apple.com/en-us/108926)
+
+- ⚠️ **Payload only.** Additional interval entries are kept in the raw metric report when
+  available. Crash details such as `exceptionCode` and call stacks are stored in the
+  redacted diagnostic payload. The structured metric summary covers full-day and per-state
+  values, and CloudKit exposes selected diagnostic fields for queries.
+- ❌ **Unsupported.** The SDK does not collect through legacy `MXMetricManager`. Apple
+  removed the standalone `scrollHitchTime` result from the Swift API. The SDK marks scroll
+  regions with signposts for hitch attribution.
+
+[Apple MetricKit reference](https://developer.apple.com/documentation/metrickit)
+
+## Architecture
+
+![ShipPulseKit architecture](docs/design/architecture.png)
+
+- **Collectors** turn MetricKit reports and app launches into records.
+- **Engine** applies per-install upload sampling and hands records to **DataContainer**, the only owner of
+  on-device state: pending records and a few UserDefaults keys.
+- **CloudKitUploader** saves pending records to your CloudKit container. A record leaves the
+  device only after CloudKit accepts it.
+
+Source: [docs/design/ShipPulseKit-Architecture.sketch](docs/design/ShipPulseKit-Architecture.sketch).
 
 ## CloudKit record examples
 
