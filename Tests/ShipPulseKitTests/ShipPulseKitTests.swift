@@ -3,6 +3,10 @@ import Foundation
 import Testing
 import ShipPulseKitCore
 @testable import ShipPulseKit
+#if canImport(UIKit) && !os(watchOS)
+import SwiftUI
+import UIKit
+#endif
 
 private let context = RecordContext(bundleIdentifier: "com.example.app", appVersion: "2.4", buildVersion: "120", osVersion: "26.1.0", deviceModel: "iPhone18,1")
 
@@ -72,6 +76,11 @@ private struct SettingsModel {}
         ("App.Scroller<SwiftUI.Text>", "Scroller"),
         ("App.(Scroller in $10a2b3c4)<Design.(Form in $10a2b3d8)>", "Scroller<Form>"),
         ("App.Profile.Pager<App.Profile.Tab>", "Pager<Tab>"),
+        ("App.Box<Swift.Int>.Pager<App.Settings>", "Pager<Settings>"),
+        ("App.Scroller<App.Box<Swift.Int>.Row>", "Scroller<Row>"),
+        ("App.Scroller<(Swift.Int) -> App.Detail>", "Scroller<Detail>"),
+        ("App.Scroller<SwiftUI.TupleView<(_MapKit_SwiftUI.Map<SwiftUI.Text>, Charts.Chart<SwiftUI.Text>, App.Stats)>>", "Scroller<Stats>"),
+        ("App.Scroller<SwiftUI.ModifiedContent<SwiftUI.Text, ShipPulseKit.(ShipPulseScreenModifier in $1a)>>", "Scroller"),
     ])
     func shortensGenericTypes(type: String, name: String) {
         #expect(ScreenReporter.screenName(fromType: type) == name)
@@ -83,7 +92,32 @@ private struct SettingsModel {}
         let type = Scroller<[Optional<SettingsView<SettingsModel>>]>.self
         #expect(ScreenReporter.screenName(fromType: String(reflecting: type)) == "Scroller<SettingsView>")
     }
+
+    #if canImport(UIKit) && !os(watchOS)
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
+    @MainActor @Test func namesViewControllers() {
+        #expect(AutomaticScreenTracking.screenName(for: PlainViewController()) == "PlainViewController")
+        #expect(AutomaticScreenTracking.screenName(for: GenericViewController<SettingsView<SettingsModel>>()) == "GenericViewController<SettingsView>")
+        #expect(AutomaticScreenTracking.screenName(for: UIHostingController(rootView: PlainView())) == "PlainView")
+        #expect(AutomaticScreenTracking.screenName(for: UIHostingController(rootView: WrapperView(content: PlainView().padding()))) == "WrapperView<PlainView>")
+        #expect(AutomaticScreenTracking.screenName(for: UIHostingController(rootView: PlainView().padding())) == nil)
+        #expect(AutomaticScreenTracking.screenName(for: UIHostingController(rootView: AnyView(PlainView()))) == nil)
+        #expect(AutomaticScreenTracking.screenName(for: UINavigationController()) == nil)
+    }
+    #endif
 }
+
+#if canImport(UIKit) && !os(watchOS)
+private final class PlainViewController: UIViewController {}
+private final class GenericViewController<Content>: UIViewController {}
+private struct PlainView: View {
+    var body: some View { Text(verbatim: "") }
+}
+private struct WrapperView<Content: View>: View {
+    let content: Content
+    var body: some View { content }
+}
+#endif
 
 @Suite struct PendingRecordFormatTests {
     @Test func fieldsStayAJSONObjectKeyedByName() throws {

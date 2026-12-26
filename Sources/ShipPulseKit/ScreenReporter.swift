@@ -58,20 +58,55 @@ final class ScreenReporter: Sendable {
         let plain = type
             .replacing(/\(unknown context at \$[0-9a-f]+\)\./, with: "")
             .replacing(/\((\w+) in \$[0-9a-f]+\)/) { String($0.output.1) }
-        let names = plain.split { !($0.isLetter || $0.isNumber || $0 == "_" || $0 == ".") }
-        guard let outer = names.first else { return type }
-        let name = outer.split(separator: ".").last.map(String.init) ?? type
-        let content = names.dropFirst().first {
-            let parts = $0.split(separator: ".")
-            return parts.count > 1 && !systemModules.contains(String(parts[0]))
-        }
-        guard let content = content?.split(separator: ".").last else { return name }
+        let names = typeNames(in: plain)
+        guard let name = names.first?.last else { return type }
+        let content = names.dropFirst().first { $0.count > 1 && !isSystemModule($0[0]) }
+        guard let content = content?.last else { return name }
         return "\(name)<\(content)>"
+    }
+
+    /// The types a name mentions, outermost first, each split into module and type names.
+    ///
+    /// A type nested in a generic one goes on after the closing bracket:
+    /// `App.Box<Swift.Int>.Row` is `App.Box.Row`, followed by `Swift.Int`.
+    private static func typeNames(in type: String) -> [[String]] {
+        var names = [""]
+        var current = 0
+        var enclosing: [Int] = []
+        var previous: Character = " "
+        for character in type {
+            switch character {
+            case "<":
+                enclosing.append(current)
+                names.append("")
+                current = names.count - 1
+            case ">" where previous != "-": // "->" belongs to a function type.
+                current = enclosing.popLast() ?? current
+            case _ where character.isLetter || character.isNumber || character == "_" || character == ".":
+                names[current].append(character)
+            default:
+                names.append("")
+                current = names.count - 1
+            }
+            previous = character
+        }
+        return names.map { $0.split(separator: ".").map(String.init) }.filter { !$0.isEmpty }
+    }
+
+    /// Whether a module's types say nothing about the app's screen.
+    ///
+    /// Names with an underscore are Apple's cross-import modules, such as `_MapKit_SwiftUI`.
+    private static func isSystemModule(_ module: String) -> Bool {
+        module.hasPrefix("_") || systemModules.contains(module)
     }
 
     private static let systemModules: Set<String> = [
         "Swift", "SwiftUI", "SwiftUICore", "UIKit", "UIKitCore", "Foundation", "CoreFoundation",
-        "CoreGraphics", "Combine", "Observation", "ObjectiveC", "__C",
+        "CoreGraphics", "Combine", "Observation", "ObjectiveC", "Dispatch", "Symbols",
+        "ShipPulseKit", "AVKit", "AuthenticationServices", "Charts", "CloudKit", "CoreData",
+        "CoreLocation", "CoreTransferable", "MapKit", "MetalKit", "PDFKit", "PassKit", "Photos",
+        "PhotosUI", "QuickLook", "RealityKit", "SceneKit", "SpriteKit", "StoreKit", "SwiftData",
+        "TipKit", "Translation", "UniformTypeIdentifiers", "WebKit", "WidgetKit",
     ]
 }
 
