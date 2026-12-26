@@ -43,6 +43,75 @@ final class ScreenReporter: Sendable {
         let parts = fileID.split(separator: "/")
         return parts.count > 2 ? parts.suffix(2).joined(separator: "/") : parts.joined(separator: "/")
     }
+
+    /// Shortens a generic type to its own name and the first of the app's types inside it.
+    ///
+    /// A generic container's full name spells out its whole SwiftUI content. It can pass 600
+    /// characters and changes with every modifier, so one screen gets a new name in the next
+    /// build. `App.Scroller<SwiftUI.ModifiedContent<App.SettingsView, …>>` becomes
+    /// `Scroller<SettingsView>`, which still tells two screens in one container apart.
+    ///
+    /// - Parameter type: A type's module-qualified name, from `String(reflecting:)`.
+    /// - Returns: The screen name.
+    static func screenName(fromType type: String) -> String {
+        // Private types print as "App.(Name in $1a2b)", local ones after "(unknown context at $1a2b)".
+        // One declared in an extension of another module's type prints as "(extension in App):Kit.Name".
+        let plain = type
+            .replacing(/\(unknown context at \$[0-9a-f]+\)\./, with: "")
+            .replacing(/\((\w+) in \$[0-9a-f]+\)/) { String($0.output.1) }
+            .replacing(/\(extension in (\w+)\):\w+\./) { "\($0.output.1)." }
+        let names = typeNames(in: plain)
+        guard let name = names.first?.last else { return type }
+        let content = names.dropFirst().first { $0.count > 1 && !isSystemModule($0[0]) }
+        guard let content = content?.last else { return name }
+        return "\(name)<\(content)>"
+    }
+
+    /// The types a name mentions, outermost first, each split into module and type names.
+    ///
+    /// A type nested in a generic one goes on after the closing bracket:
+    /// `App.Box<Swift.Int>.Row` is `App.Box.Row`, followed by `Swift.Int`.
+    private static func typeNames(in type: String) -> [[String]] {
+        var names = [""]
+        var current = 0
+        var enclosing: [Int] = []
+        var previous: Character = " "
+        for character in type {
+            switch character {
+            case "<":
+                enclosing.append(current)
+                names.append("")
+                current = names.count - 1
+            case ">" where previous != "-": // "->" belongs to a function type.
+                current = enclosing.popLast() ?? current
+            case _ where character.isLetter || character.isNumber || character == "_" || character == ".":
+                names[current].append(character)
+            default:
+                names.append("")
+                current = names.count - 1
+            }
+            previous = character
+        }
+        return names.map { $0.split(separator: ".").map(String.init) }.filter { !$0.isEmpty }
+    }
+
+    /// Whether a module's types say nothing about the app's screen.
+    ///
+    /// `_MapKit_SwiftUI` and its like are Apple's cross-import modules. An underscore alone isn't
+    /// enough: Xcode names the module of an app called "1Weather" `_Weather`.
+    private static func isSystemModule(_ module: String) -> Bool {
+        systemModules.contains(module) || (module.hasPrefix("_") && module.contains("_SwiftUI"))
+    }
+
+    private static let systemModules: Set<String> = [
+        "Swift", "_Concurrency", "_StringProcessing", "SwiftUI", "SwiftUICore", "UIKit", "UIKitCore",
+        "Foundation", "CoreFoundation",
+        "CoreGraphics", "Combine", "Observation", "ObjectiveC", "Dispatch", "Symbols",
+        "ShipPulseKit", "AVKit", "AuthenticationServices", "Charts", "CloudKit", "CoreData",
+        "CoreLocation", "CoreTransferable", "MapKit", "MetalKit", "PDFKit", "PassKit", "Photos",
+        "PhotosUI", "QuickLook", "RealityKit", "SceneKit", "SpriteKit", "StoreKit", "SwiftData",
+        "TipKit", "Translation", "UniformTypeIdentifiers", "WebKit", "WidgetKit",
+    ]
 }
 
 #if canImport(SwiftUI)
@@ -103,7 +172,7 @@ enum AutomaticScreenTracking {
     /// The screen name for a view controller, or `nil` when it isn't a screen.
     ///
     /// Containers and system controllers aren't screens. Hosting controllers are named after
-    /// their root SwiftUI view.
+    /// their root SwiftUI view, and generic types by ``ScreenReporter/screenName(fromType:)``.
     ///
     /// - Parameter controller: The view controller that appeared.
     /// - Returns: The screen name, or `nil`.
@@ -117,9 +186,13 @@ enum AutomaticScreenTracking {
         if name.hasPrefix("_") { return nil }
         if let open = name.firstIndex(of: "<"), name.hasPrefix("UIHostingController") {
             let inner = name[name.index(after: open)...].dropLast()
-            return inner.hasPrefix("AnyView") || inner.hasPrefix("ModifiedContent") ? nil : String(inner)
+            if inner.hasPrefix("AnyView") || inner.hasPrefix("ModifiedContent") { return nil }
+            guard inner.contains("<") else { return String(inner) }
+            let type = String(reflecting: type(of: controller))
+            guard let open = type.firstIndex(of: "<") else { return String(inner) }
+            return ScreenReporter.screenName(fromType: String(type[type.index(after: open)...].dropLast()))
         }
-        return name
+        return name.contains("<") ? ScreenReporter.screenName(fromType: String(reflecting: type(of: controller))) : name
     }
 }
 

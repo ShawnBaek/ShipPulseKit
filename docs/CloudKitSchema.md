@@ -58,10 +58,20 @@ Retries and redelivered payloads overwrite the existing record instead of duplic
 | Dn retention | cohort = `SPInstall.firstLaunch` day; retained = `SPActiveDay` with `daysSinceInstall == n`; each count scaled by `1 / sampleRate` |
 | Crash and hang trends | `SPDiagnosticPayload` where `bundleID == X AND kind == "crash" AND timeBegin >= D`; decode `payload` only for stacks |
 | Hitches, hangs and memory by screen | decode `summary.states` where `domain == "shippulse.screen"`, then `Aggregation.byState` |
-| Exclude TestFlight devices | add `isTestFlight == 0` to any query |
+| Exclude TestFlight devices | for `SPDiagnosticPayload`, add `isTestFlight == 0`; not reliable for `SPMetricSummary` (see below) |
+| Exclude storage snapshots | decode `summary` and skip it when `overall.isStorageSnapshot` |
 
 Fields used in filters are `QUERYABLE`, and fields used for ordering are `SORTABLE`.
 `___recordID` is `QUERYABLE` because CloudKit refuses queries on a type without that index.
+
+`SPMetricSummary.isTestFlight` repeats what MetricKit reports, and on iOS 27.2 and 27.3
+MetricKit reported `false` in daily reports from TestFlight builds. Its diagnostic reports from
+TestFlight builds said `true`. Filtering by `build` helps only while a build isn't on both
+TestFlight and the App Store.
+
+MetricKit also delivers reports with an empty time range (`timeBegin == timeEnd`) that hold only
+file counts, file sizes and disk space. They are stored like any other report, but they aren't a
+day of use.
 
 ## Volume and sampling
 

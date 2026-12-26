@@ -68,6 +68,44 @@ import ShipPulseKitCore
     }
 }
 
+@Suite struct StorageSnapshotTests {
+    private let sizes = MetricSummary(values: [.dataFileSizeMB: 301, .diskUsedMB: 361_424], counts: [.dataFileCount: 377])
+
+    @Test func onlyFileAndDiskSizesMakeASnapshot() {
+        #expect(sizes.isStorageSnapshot)
+        #expect(!MetricSummary().isStorageSnapshot)
+    }
+
+    @Test func aDayOfUseIsNotASnapshot() {
+        var withForeground = sizes
+        withForeground.values[.foregroundSeconds] = 60
+        var withExit = sizes
+        withExit.counts[.backgroundTermination(.taskTimeout)] = 1
+        var withLaunch = sizes
+        withLaunch.histograms[.timeToFirstDraw] = Histogram()
+        #expect(![withForeground, withExit, withLaunch].contains { $0.isStorageSnapshot })
+    }
+}
+
+@Suite struct MetalLayerTests {
+    @Test func layersNamedAfterTheirAddressShareOneKey() {
+        var summary = MetricSummary()
+        summary.addMetalLayer("layer_4811886400", fps: 60, frames: 600, activeSeconds: 10)
+        summary.addMetalLayer("layer_5505357376", fps: 30, frames: 900, activeSeconds: 30)
+        let layer = MetricSummary.unnamedMetalLayer
+        #expect(summary.values == [.metalFPS(layer: layer): 37.5, .metalActiveSeconds(layer: layer): 40])
+        #expect(summary.counts == [.metalFrames(layer: layer): 1500])
+    }
+
+    @Test(arguments: ["Game", "layer_", "layer_main"])
+    func namedLayersKeepTheirName(name: String) {
+        var summary = MetricSummary()
+        summary.addMetalLayer(name, fps: 59.5, frames: 10, activeSeconds: 0)
+        #expect(summary.values[.metalFPS(layer: name)] == 59.5)
+        #expect(summary.counts[.metalFrames(layer: name)] == 10)
+    }
+}
+
 @Suite struct SamplingTests {
     @Test func samplingIsDeterministicPerInstall() {
         let id = "8D1B6C2E-1111-4E0A-9C8B-000000000001"

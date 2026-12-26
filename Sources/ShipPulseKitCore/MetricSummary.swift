@@ -31,6 +31,52 @@ public struct MetricSummary: Codable, Sendable, Equatable {
 
     /// Whether the summary holds no metrics.
     public var isEmpty: Bool { histograms.isEmpty && values.isEmpty && counts.isEmpty && signposts.isEmpty }
+
+    /// Whether the summary holds only file and disk sizes, without a day of use.
+    ///
+    /// Besides the daily report, MetricKit delivers reports with an empty time range that carry
+    /// only these sizes. Leave them out when counting devices or days of use.
+    public var isStorageSnapshot: Bool {
+        !isEmpty && histograms.isEmpty && signposts.isEmpty
+            && values.keys.allSatisfy(Self.storageKeys.contains)
+            && counts.keys.allSatisfy(Self.storageKeys.contains)
+    }
+
+    private static let storageKeys: Set<MetricKey> = [
+        .binaryFileCount, .dataFileCount, .binaryFileSizeMB, .dataFileSizeMB,
+        .cacheFolderSizeMB, .cloneSizeMB, .diskCapacityMB, .diskUsedMB,
+    ]
+
+    /// Adds one Metal layer's frame rate, merging layers the app didn't name.
+    ///
+    /// MetricKit names such a layer after its address, `layer_4811886400`, which differs in
+    /// every process, so the keys would never match between reports. They share
+    /// ``unnamedMetalLayer`` instead, with the frame rate weighted by drawing time.
+    ///
+    /// - Parameters:
+    ///   - name: The layer name MetricKit reports.
+    ///   - fps: The layer's average frames per second.
+    ///   - frames: How many frames it drew.
+    ///   - activeSeconds: How long it was drawing.
+    package mutating func addMetalLayer(_ name: String, fps: Double, frames: Int, activeSeconds: Double) {
+        let layer = Self.isAddressName(name) ? Self.unnamedMetalLayer : name
+        let earlierSeconds = values[.metalActiveSeconds(layer: layer)] ?? 0
+        let earlierFPS = values[.metalFPS(layer: layer)] ?? fps
+        let seconds = earlierSeconds + activeSeconds
+        values[.metalFPS(layer: layer)] = seconds > 0 ? (earlierFPS * earlierSeconds + fps * activeSeconds) / seconds : fps
+        values[.metalActiveSeconds(layer: layer)] = seconds
+        counts[.metalFrames(layer: layer), default: 0] += frames
+    }
+
+    /// The layer name in ``MetricKey/metalFPS(layer:)`` and its siblings for all layers without
+    /// a name.
+    public static let unnamedMetalLayer = "unnamed"
+
+    private static func isAddressName(_ name: String) -> Bool {
+        let prefix = "layer_"
+        guard name.hasPrefix(prefix), name.count > prefix.count else { return false }
+        return name.dropFirst(prefix.count).allSatisfy { $0.isASCII && $0.isNumber }
+    }
 }
 
 /// Metrics for one developer-defined interval, signposted on
