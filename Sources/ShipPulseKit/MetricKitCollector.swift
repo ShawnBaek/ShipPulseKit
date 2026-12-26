@@ -172,9 +172,12 @@ enum ReportMapper {
                 s.values[.diskCapacityMB] = megabytes(m.capacity)
                 s.values[.diskUsedMB] = megabytes(m.spaceUsed)
             case .metalFrameRate(let m):
-                s.values[.metalFPS(layer: m.layerName)] = m.framesPerSecond.converted(to: .hertz).value
-                s.counts[.metalFrames(layer: m.layerName)] = m.frameCount
-                s.values[.metalActiveSeconds(layer: m.layerName)] = seconds(m.activeDrawingDuration)
+                s.addMetalLayer(
+                    m.layerName,
+                    fps: m.framesPerSecond.converted(to: .hertz).value,
+                    frames: m.frameCount,
+                    activeSeconds: seconds(m.activeDrawingDuration)
+                )
             @unknown default:
                 // A metric added after this SDK version. It is still in the raw report JSON.
                 break

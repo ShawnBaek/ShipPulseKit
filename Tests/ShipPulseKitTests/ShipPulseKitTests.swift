@@ -60,6 +60,31 @@ private func day(_ iso: String) -> Date {
     }
 }
 
+private struct Scroller<Content> {}
+private struct SettingsView<Model> {}
+private struct SettingsModel {}
+
+@Suite struct ScreenNameTests {
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
+    @Test(arguments: [
+        ("App.FeedViewController", "FeedViewController"),
+        ("App.Scroller<SwiftUI.ModifiedContent<SwiftUI.VStack<App.SettingsView<App.SettingsModel>>, SwiftUI._PaddingLayout>>", "Scroller<SettingsView>"),
+        ("App.Scroller<SwiftUI.Text>", "Scroller"),
+        ("App.(Scroller in $10a2b3c4)<Design.(Form in $10a2b3d8)>", "Scroller<Form>"),
+        ("App.Profile.Pager<App.Profile.Tab>", "Pager<Tab>"),
+    ])
+    func shortensGenericTypes(type: String, name: String) {
+        #expect(ScreenReporter.screenName(fromType: type) == name)
+    }
+
+    /// Checks the spelling the Swift runtime really uses.
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
+    @Test func shortensARealType() {
+        let type = Scroller<[Optional<SettingsView<SettingsModel>>]>.self
+        #expect(ScreenReporter.screenName(fromType: String(reflecting: type)) == "Scroller<SettingsView>")
+    }
+}
+
 @Suite struct PendingRecordFormatTests {
     @Test func fieldsStayAJSONObjectKeyedByName() throws {
         let record = PendingRecord(kind: .activeDay, recordName: "a", fields: [.day: .string("2026-11-01")], createdAt: Date())

@@ -25,6 +25,8 @@ You get, with no other code:
 - **Per-screen hitches in UIKit:** every content view controller is reported as a screen
   when it appears (`tracksScreensAutomatically`, on by default). A `UIHostingController` is
   named after its root SwiftUI view.
+  Generic types keep their own name and the first of your types inside them, for example
+  `Scroller<SettingsView>`.
 
 ## Level 2: name your SwiftUI screens (one modifier each)
 
