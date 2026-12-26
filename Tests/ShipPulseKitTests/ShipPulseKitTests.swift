@@ -78,7 +78,10 @@ private struct SettingsModel {}
         ("App.Profile.Pager<App.Profile.Tab>", "Pager<Tab>"),
         ("App.Box<Swift.Int>.Pager<App.Settings>", "Pager<Settings>"),
         ("App.Scroller<App.Box<Swift.Int>.Row>", "Scroller<Row>"),
-        ("App.Scroller<(Swift.Int) -> App.Detail>", "Scroller<Detail>"),
+        ("App.Box<(Swift.Int) -> App.Detail>.Row", "Row<Detail>"),
+        ("(extension in App):DesignKit.Screens.Sheet<App.Item>", "Sheet<Item>"),
+        ("App.Scroller<(extension in App):SwiftUI.Text.Card>", "Scroller<Card>"),
+        ("_Weather.Scroller<_Weather.SettingsView>", "Scroller<SettingsView>"),
         ("App.Scroller<SwiftUI.TupleView<(_MapKit_SwiftUI.Map<SwiftUI.Text>, Charts.Chart<SwiftUI.Text>, App.Stats)>>", "Scroller<Stats>"),
         ("App.Scroller<SwiftUI.ModifiedContent<SwiftUI.Text, ShipPulseKit.(ShipPulseScreenModifier in $1a)>>", "Scroller"),
     ])

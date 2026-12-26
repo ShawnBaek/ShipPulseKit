@@ -55,9 +55,11 @@ final class ScreenReporter: Sendable {
     /// - Returns: The screen name.
     static func screenName(fromType type: String) -> String {
         // Private types print as "App.(Name in $1a2b)", local ones after "(unknown context at $1a2b)".
+        // One declared in an extension of another module's type prints as "(extension in App):Kit.Name".
         let plain = type
             .replacing(/\(unknown context at \$[0-9a-f]+\)\./, with: "")
             .replacing(/\((\w+) in \$[0-9a-f]+\)/) { String($0.output.1) }
+            .replacing(/\(extension in (\w+)\):\w+\./) { "\($0.output.1)." }
         let names = typeNames(in: plain)
         guard let name = names.first?.last else { return type }
         let content = names.dropFirst().first { $0.count > 1 && !isSystemModule($0[0]) }
@@ -95,13 +97,15 @@ final class ScreenReporter: Sendable {
 
     /// Whether a module's types say nothing about the app's screen.
     ///
-    /// Names with an underscore are Apple's cross-import modules, such as `_MapKit_SwiftUI`.
+    /// `_MapKit_SwiftUI` and its like are Apple's cross-import modules. An underscore alone isn't
+    /// enough: Xcode names the module of an app called "1Weather" `_Weather`.
     private static func isSystemModule(_ module: String) -> Bool {
-        module.hasPrefix("_") || systemModules.contains(module)
+        systemModules.contains(module) || (module.hasPrefix("_") && module.contains("_SwiftUI"))
     }
 
     private static let systemModules: Set<String> = [
-        "Swift", "SwiftUI", "SwiftUICore", "UIKit", "UIKitCore", "Foundation", "CoreFoundation",
+        "Swift", "_Concurrency", "_StringProcessing", "SwiftUI", "SwiftUICore", "UIKit", "UIKitCore",
+        "Foundation", "CoreFoundation",
         "CoreGraphics", "Combine", "Observation", "ObjectiveC", "Dispatch", "Symbols",
         "ShipPulseKit", "AVKit", "AuthenticationServices", "Charts", "CloudKit", "CoreData",
         "CoreLocation", "CoreTransferable", "MapKit", "MetalKit", "PDFKit", "PassKit", "Photos",
