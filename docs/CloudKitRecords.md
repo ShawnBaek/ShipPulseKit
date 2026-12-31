@@ -100,7 +100,8 @@ and storage measurements to megabytes.
   "lowPowerMode": false,
   "isTestFlight": false,
   "includesMultipleAppVersions": false,
-  "exceededStateLimit": false
+  "exceededStateLimit": false,
+  "deliveryDelaySeconds": 48600
 }
 ```
 

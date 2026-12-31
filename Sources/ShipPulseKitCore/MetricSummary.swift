@@ -47,6 +47,14 @@ public struct MetricSummary: Codable, Sendable, Equatable {
         .cacheFolderSizeMB, .cloneSizeMB, .diskCapacityMB, .diskUsedMB,
     ]
 
+    /// Removes memory and luminance values of zero, which mean MetricKit took no sample.
+    ///
+    /// MetricKit reports `0` instead of leaving these out, for example on a day the app only ran
+    /// in the background, and a zero would pull a group's percentiles down.
+    package mutating func removeMissingSamples() {
+        values = values.filter { !$0.key.isMissingSample($0.value) }
+    }
+
     /// Adds one Metal layer's frame rate, merging layers the app didn't name.
     ///
     /// MetricKit names such a layer after its address, `layer_4811886400`, which differs in
@@ -153,16 +161,25 @@ public struct DailyReport: Codable, Sendable, Equatable {
     public let states: [StateSummary]
     /// Whether Low Power Mode was on during the report.
     public let isLowPowerModeEnabled: Bool
-    /// Whether the report came from a TestFlight build.
+    /// Whether MetricKit says the report came from a TestFlight build.
+    ///
+    /// On iOS 27.2 and 27.3 MetricKit said `false` in daily reports from TestFlight builds too,
+    /// so `false` doesn't prove an App Store build.
     public let isTestFlight: Bool
     /// Whether the day spans an app update, mixing two versions.
     public let includesMultipleAppVersions: Bool
     /// Whether MetricKit dropped states because the app reported too many.
     public let hasExceededStateLimit: Bool
+    /// How long after the report's time range MetricKit delivered it to the SDK, in seconds, or
+    /// `nil` in records from SDK versions before 0.2.9.
+    ///
+    /// MetricKit delivers only while the app runs. Any more time until the record's CloudKit
+    /// creation date is upload delay.
+    public let deliveryDelaySeconds: Double?
 
     // The JSON keys are the 0.1.0 property names; renaming a property must not change them.
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, overall, states, isTestFlight, includesMultipleAppVersions
+        case schemaVersion, overall, states, isTestFlight, includesMultipleAppVersions, deliveryDelaySeconds
         case isLowPowerModeEnabled = "lowPowerMode"
         case hasExceededStateLimit = "exceededStateLimit"
     }
@@ -176,7 +193,8 @@ public struct DailyReport: Codable, Sendable, Equatable {
     ///   - isTestFlight: Whether the report came from a TestFlight build.
     ///   - includesMultipleAppVersions: Whether the day spans an app update.
     ///   - hasExceededStateLimit: Whether MetricKit dropped states.
-    public init(overall: MetricSummary, states: [StateSummary] = [], isLowPowerModeEnabled: Bool = false, isTestFlight: Bool = false, includesMultipleAppVersions: Bool = false, hasExceededStateLimit: Bool = false) {
+    ///   - deliveryDelaySeconds: Time from the end of the report's range to its delivery.
+    public init(overall: MetricSummary, states: [StateSummary] = [], isLowPowerModeEnabled: Bool = false, isTestFlight: Bool = false, includesMultipleAppVersions: Bool = false, hasExceededStateLimit: Bool = false, deliveryDelaySeconds: Double? = nil) {
         self.schemaVersion = Self.currentSchemaVersion
         self.overall = overall
         self.states = states
@@ -184,6 +202,7 @@ public struct DailyReport: Codable, Sendable, Equatable {
         self.isTestFlight = isTestFlight
         self.includesMultipleAppVersions = includesMultipleAppVersions
         self.hasExceededStateLimit = hasExceededStateLimit
+        self.deliveryDelaySeconds = deliveryDelaySeconds
     }
 }
 

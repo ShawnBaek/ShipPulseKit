@@ -70,9 +70,11 @@ enum ReportMapper {
     #if !os(visionOS)
     /// Flattens a metric report, including its per-state entries.
     ///
-    /// - Parameter report: The MetricKit report.
+    /// - Parameters:
+    ///   - report: The MetricKit report.
+    ///   - receivedAt: When MetricKit delivered it.
     /// - Returns: The report in ShipPulse's schema.
-    static func dailyReport(from report: MetricReport) -> DailyReport {
+    static func dailyReport(from report: MetricReport, receivedAt: Date) -> DailyReport {
         let env = report.environment
         return DailyReport(
             overall: summary(report.intervalEntries.fullDayEntry.values),
@@ -82,7 +84,8 @@ enum ReportMapper {
             isLowPowerModeEnabled: env?.lowPowerModeEnabled ?? false,
             isTestFlight: env?.isTestFlightApp ?? false,
             includesMultipleAppVersions: env?.includesMultipleApplicationVersions ?? false,
-            hasExceededStateLimit: env?.hasExceededStateLimit ?? false
+            hasExceededStateLimit: env?.hasExceededStateLimit ?? false,
+            deliveryDelaySeconds: receivedAt.timeIntervalSince(report.timeRange.end)
         )
     }
 
@@ -183,6 +186,7 @@ enum ReportMapper {
                 break
             }
         }
+        s.removeMissingSamples()
         return s
     }
 

@@ -263,6 +263,17 @@ private func temporaryDirectory() -> URL {
         #expect(try await container.pending(limit: 10).map(\.recordName) == ["mid", "new"])
     }
 
+    @Test func pruneReturnsWhatItKeptOldestFirst() async throws {
+        let container = makeContainer(maxCount: 2)
+        #expect(await !container.hasPendingFiles())
+        let now = Date()
+        try await container.enqueue([record("new", at: now), record("expired", at: now - 7200), record("mid", at: now - 10), record("old", at: now - 20)])
+        #expect(await container.hasPendingFiles())
+        #expect(try await container.prune(now: now).map(\.recordName) == ["mid", "new"])
+        #expect(try await container.pending(limit: 10).map(\.recordName) == ["mid", "new"])
+        #expect(try await container.pending(limit: 10, excluding: ["mid"]).map(\.recordName) == ["new"])
+    }
+
     @Test func dropsExpired() async throws {
         let container = makeContainer(maxAge: 60)
         try await container.enqueue([record("stale", at: Date() - 3600), record("fresh")])
@@ -644,7 +655,12 @@ private actor RecordingUploader: RecordUploading {
         self.config = config
     }
 
-    func isAvailable() async -> Bool { true }
+    private(set) var availabilityChecks = 0
+
+    func isAvailable() async -> Bool {
+        availabilityChecks += 1
+        return true
+    }
 
     func upload(_ records: [PendingRecord]) async throws -> [String] {
         let names = records.map(\.recordName)
@@ -658,10 +674,54 @@ private actor RecordingUploader: RecordUploading {
 
 @Suite struct EngineTests {
     @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
-    @MainActor private func makeEngine(_ uploader: RecordingUploader, configuration: Configuration = Configuration(sampling: .fixed(rate: 1), diagnosticSampling: .fixed(rate: 1))) throws -> (Engine, DataContainer) {
+    @MainActor private func makeEngine(_ uploader: RecordingUploader, configuration: Configuration = Configuration(sampling: .fixed(rate: 1), diagnosticSampling: .fixed(rate: 1)), isInForeground: Bool = true) throws -> (Engine, DataContainer) {
         let container = DataContainer(directory: temporaryDirectory(), maxAge: 3600, maxCount: 500, bundleIdentifier: context.bundleIdentifier, defaultsSuite: freshSuite())
-        let engine = try Engine(configuration: configuration, container: container, uploader: uploader, context: context)
+        let engine = try Engine(configuration: configuration, container: container, uploader: uploader, context: context, isInForeground: { isInForeground })
         return (engine, container)
+    }
+
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
+    @MainActor @Test func aBackgroundLaunchIsNotAnOpen() async throws {
+        let uploader = RecordingUploader()
+        let (engine, container) = try makeEngine(uploader, isInForeground: false)
+        await engine.finishLaunch()
+        #expect(await uploader.batches.isEmpty)
+        #expect(await container.updateRetention { ($0.lastActiveDay, $0) } == nil)
+
+        await engine.recordActivity()
+        #expect(await uploader.batches.flatMap { $0 }.count == 2)
+    }
+
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
+    @MainActor @Test func startingInTheForegroundIsAnOpen() async throws {
+        let uploader = RecordingUploader()
+        let (engine, _) = try makeEngine(uploader, isInForeground: true)
+        await engine.finishLaunch()
+        let names = await uploader.batches.flatMap { $0 }
+        #expect(names.contains { $0.hasPrefix("install-") })
+        #expect(names.contains { $0.hasPrefix("active-") })
+    }
+
+    #if canImport(UIKit) && !os(watchOS)
+    @available(iOS 27.0, visionOS 27.0, *)
+    @MainActor @Test func enteringTheForegroundIsAnOpen() async throws {
+        let uploader = RecordingUploader()
+        let (engine, _) = try makeEngine(uploader, isInForeground: false)
+        engine.observeForeground()
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        for _ in 0..<200 where await uploader.batches.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await uploader.batches.flatMap { $0 }.contains { $0.hasPrefix("active-") })
+    }
+    #endif
+
+    @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
+    @MainActor @Test func anEmptyQueueNeverAsksForTheAccount() async throws {
+        let uploader = RecordingUploader()
+        let (engine, _) = try makeEngine(uploader)
+        await engine.flush()
+        #expect(await uploader.availabilityChecks == 0)
+        await engine.enqueue([PendingRecord(kind: .activeDay, recordName: "a", fields: [:], createdAt: Date())])
+        #expect(await uploader.availabilityChecks == 1)
     }
 
     @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)

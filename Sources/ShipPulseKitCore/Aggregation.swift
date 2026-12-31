@@ -36,12 +36,15 @@ public struct GroupAggregate: Sendable, Equatable {
 
     /// Adds one device's metrics to the group.
     ///
+    /// Memory and luminance values of zero are skipped. SDK versions before 0.2.9 stored them
+    /// when MetricKit had no sample.
+    ///
     /// - Parameter summary: The device's metrics.
     public mutating func add(_ summary: MetricSummary) {
         deviceCount += 1
         for (k, h) in summary.histograms { histograms[k] = (histograms[k] ?? Histogram()).merged(with: h) }
         for (k, c) in summary.counts { counts[k, default: 0] += c }
-        for (k, v) in summary.values {
+        for (k, v) in summary.values where !k.isMissingSample(v) {
             if k.isDistribution { samples[k, default: []].append(v) } else { totals[k, default: 0] += v }
         }
     }

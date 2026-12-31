@@ -20,6 +20,7 @@ final class Engine {
     private let container: DataContainer
     private let uploader: any RecordUploading
     private let context: RecordContext
+    private let isInForeground: @MainActor () -> Bool
     private var isFlushing = false
     private var flushRequested = false
     private var nextUpload = Date.distantPast
@@ -32,13 +33,15 @@ final class Engine {
     ///     `UserDefaults.standard`; tests pass a temporary one.
     ///   - uploader: The transport. `nil` uses ``CloudKitUploader``.
     ///   - context: Device and app fields stamped on every record.
+    ///   - isInForeground: Whether the app is open now; tests pass a fixed answer.
     /// - Throws: ``ShipPulseKitError`` with code ``ShipPulseKitError/Code/iCloudContainerUnavailable``
     ///   when ``CloudKitUploader`` can't open the container.
     init(
         configuration: Configuration,
         container: DataContainer? = nil,
         uploader: (any RecordUploading)? = nil,
-        context: RecordContext = DeviceContext.current()
+        context: RecordContext = DeviceContext.current(),
+        isInForeground: @escaping @MainActor () -> Bool = Engine.isAppInForeground
     ) throws(ShipPulseKitError) {
         self.configuration = configuration
         // The container filters by the same bundle ID the records are stamped with.
@@ -54,6 +57,7 @@ final class Engine {
             self.uploader = try CloudKitUploader(configuration: configuration)
         }
         self.context = context
+        self.isInForeground = isInForeground
     }
 
     #if canImport(MetricKit) && !os(watchOS) && !os(tvOS)
@@ -75,36 +79,42 @@ final class Engine {
             let container = container
             collector.startMetrics { [weak self] report in
                 let installID = await container.installID()
-                let record = PayloadMapper.summaryRecord(
-                    report: ReportMapper.dailyReport(from: report),
-                    rawJSON: try? JSONEncoder().encode(report),
-                    begin: report.timeRange.start,
-                    end: report.timeRange.end,
-                    installID: installID,
-                    context: Self.context(fallback, report.environment.map { ($0.deviceType, $0.osVersion.number, $0.applicationBuildVersion, $0.latestApplicationVersion) }),
-                    now: Date()
-                )
+                let now = Date()
+                let record = Log.signposter.withIntervalSignpost("Map metric report") {
+                    PayloadMapper.summaryRecord(
+                        report: ReportMapper.dailyReport(from: report, receivedAt: now),
+                        rawJSON: try? JSONEncoder().encode(report),
+                        begin: report.timeRange.start,
+                        end: report.timeRange.end,
+                        installID: installID,
+                        context: Self.context(fallback, report.environment.map { ($0.deviceType, $0.osVersion.number, $0.applicationBuildVersion, $0.latestApplicationVersion) }),
+                        now: now
+                    )
+                }
                 await self?.enqueue([record])
             }
         }
         #endif
         if configuration.collectsDiagnostics {
             collector.startDiagnostics { [weak self] report in
-                let fields = ReportMapper.diagnosticFields(report)
-                let env = report.environment
-                guard let encoded = try? JSONEncoder().encode(report),
-                      let json = PayloadMapper.redactedDiagnosticJSON(encoded) else { return }
-                let record = PayloadMapper.diagnosticRecord(
-                    json: json,
-                    kind: fields.kind,
-                    durationMs: fields.durationMs,
-                    extraFields: fields.extra,
-                    isTestFlight: env.isTestFlightApp,
-                    begin: report.timeRange.start,
-                    end: report.timeRange.end,
-                    context: Self.context(fallback, (env.deviceType, env.osVersion.number, env.applicationBuildVersion, env.applicationVersion)),
-                    now: Date()
-                )
+                let record = Log.signposter.withIntervalSignpost("Map diagnostic report") { () -> PendingRecord? in
+                    let fields = ReportMapper.diagnosticFields(report)
+                    let env = report.environment
+                    guard let encoded = try? JSONEncoder().encode(report),
+                          let json = PayloadMapper.redactedDiagnosticJSON(encoded) else { return nil }
+                    return PayloadMapper.diagnosticRecord(
+                        json: json,
+                        kind: fields.kind,
+                        durationMs: fields.durationMs,
+                        extraFields: fields.extra,
+                        isTestFlight: env.isTestFlightApp,
+                        begin: report.timeRange.start,
+                        end: report.timeRange.end,
+                        context: Self.context(fallback, (env.deviceType, env.osVersion.number, env.applicationBuildVersion, env.applicationVersion)),
+                        now: Date()
+                    )
+                }
+                guard let record else { return }
                 await self?.enqueue([record])
             }
         }
@@ -113,12 +123,18 @@ final class Engine {
         #if canImport(UIKit) && !os(watchOS)
         if configuration.tracksScreensAutomatically { AutomaticScreenTracking.install() }
         #endif
-        recordActivity()
         observeForeground()
-        Task {
-            await refreshSamplingConfig()
-            await flush()
-        }
+        Task { await finishLaunch() }
+    }
+
+    /// The launch work that waits for a main-actor turn after ``start()``: counting an open,
+    /// refreshing the sampling rates and uploading.
+    func finishLaunch() async {
+        // A slow upload of the open must not hold back the new rates.
+        async let opened: Void = recordLaunch()
+        await refreshSamplingConfig()
+        await opened
+        await flush()
     }
 
     /// The record context for a report.
@@ -135,14 +151,37 @@ final class Engine {
         return RecordContext(bundleIdentifier: current.bundleIdentifier, appVersion: env.version, buildVersion: env.build, osVersion: env.os, deviceModel: env.device)
     }
 
-    /// Queues the install and daily-open records for this launch or foreground.
-    func recordActivity() {
+    /// Counts this launch as an open only when the app is already in the foreground.
+    ///
+    /// The system also launches apps in the background, for example for a location update, and
+    /// that isn't a day the app was opened. UIKit posts `willEnterForegroundNotification` around
+    /// a foreground launch but not a background one, so ``observeForeground()`` counts most
+    /// launches. This check covers a host that starts the SDK after that notification.
+    func recordLaunch() async {
+        guard isInForeground() else { return }
+        await recordActivity()
+    }
+
+    /// Queues the install and daily-open records for an open.
+    func recordActivity() async {
         guard configuration.tracksRetention else { return }
         let now = Date(), context = context
-        Task {
-            let records = await container.updateRetention { RetentionTracker.records(for: $0, at: now, context: context) }
-            await enqueue(records)
-        }
+        let records = await container.updateRetention { RetentionTracker.records(for: $0, at: now, context: context) }
+        await enqueue(records)
+    }
+
+    /// Whether the app is in the foreground.
+    ///
+    /// Read it on a main-actor turn after ``start()``: in a SwiftUI `App.init`, UIKit has no
+    /// application object yet. It is always `true` where the SDK can't tell: on macOS and
+    /// watchOS, and in app extensions, which have no `UIApplication`.
+    static func isAppInForeground() -> Bool {
+        #if canImport(UIKit) && !os(watchOS)
+        guard Bundle.main.bundleURL.pathExtension != "appex" else { return true }
+        return UIApplication.shared.applicationState != .background
+        #else
+        return true
+        #endif
     }
 
     /// Samples records, stamps the rate, writes them to ``DataContainer`` and uploads.
@@ -191,7 +230,8 @@ final class Engine {
             Log.upload.debug("Uploads wait for CloudKit's retry delay.")
             return
         }
-        guard await uploader.isAvailable() else { return }
+        // Most launches have nothing to send, so CloudKit isn't asked for the account then.
+        guard await container.hasPendingFiles(), await uploader.isAvailable() else { return }
         var attempted = Set<String>()
         while true {
             let batch: [PendingRecord]
@@ -202,6 +242,8 @@ final class Engine {
                 return
             }
             guard !batch.isEmpty else { return }
+            let interval = Log.signposter.beginInterval("Upload batch", id: Log.signposter.makeSignpostID())
+            defer { Log.signposter.endInterval("Upload batch", interval) }
             do {
                 let accepted = Set(try await uploader.upload(batch))
                 await container.removeUploaded(batch.filter { accepted.contains($0.recordName) })
@@ -262,13 +304,17 @@ final class Engine {
         await container.saveSampling(config, fetchedAt: now)
     }
 
-    private func observeForeground() {
+    /// Counts an open and uploads each time the app enters the foreground, including around a
+    /// foreground launch.
+    func observeForeground() {
         #if canImport(UIKit) && !os(watchOS)
         NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.recordActivity()
-                Task { await self.flush() }
+                Task {
+                    await self.recordActivity()
+                    await self.flush()
+                }
             }
         }
         #endif
