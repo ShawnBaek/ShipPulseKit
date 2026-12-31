@@ -235,11 +235,13 @@ actor DataContainer {
         guard !records.isEmpty else { return }
         migrateLegacyStorageIfNeeded()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        for record in records {
-            let data = try encoder.encode(record)
-            try data.write(to: fileURL(for: record.recordName), options: .atomic)
+        try Log.signposter.withIntervalSignpost("Write queue") {
+            for record in records {
+                let data = try encoder.encode(record)
+                try data.write(to: fileURL(for: record.recordName), options: .atomic)
+            }
+            try prune(now: Date())
         }
-        try prune(now: Date())
     }
 
     /// The oldest pending records, so a long offline period uploads in the order events
@@ -254,8 +256,20 @@ actor DataContainer {
     /// - Throws: A file-system error if the directory can't be read.
     func pending(limit: Int, excluding attempted: Set<String> = []) throws -> [PendingRecord] {
         migrateLegacyStorageIfNeeded()
-        try prune(now: Date())
-        return try load().filter { !attempted.contains($0.recordName) }.sorted { $0.createdAt < $1.createdAt }.prefix(limit).map { $0 }
+        return try Log.signposter.withIntervalSignpost("Read queue") {
+            try prune(now: Date()).lazy.filter { !attempted.contains($0.recordName) }.prefix(limit).map { $0 }
+        }
+    }
+
+    /// Whether any file waits in the queue, without decoding one.
+    ///
+    /// It can be `true` for files ``pending(limit:excluding:)`` skips, such as another app's, and
+    /// it is `true` for a folder that can't be read, so that method reports the error.
+    func hasPendingFiles() -> Bool {
+        migrateLegacyStorageIfNeeded()
+        guard FileManager.default.fileExists(atPath: directory.path(percentEncoded: false)) else { return false }
+        guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return true }
+        return files.contains { $0.pathExtension == "json" }
     }
 
     /// Removes records CloudKit accepted, and remembers when one was this install's
@@ -293,7 +307,7 @@ actor DataContainer {
     /// - Throws: A file-system error if the directory can't be read.
     func pendingCount() throws -> Int {
         migrateLegacyStorageIfNeeded()
-        return try load().count
+        return try scan().records.count
     }
 
     /// Drops records older than the maximum age, then the oldest beyond the maximum count.
@@ -302,7 +316,9 @@ actor DataContainer {
     /// was downgraded, expire by modification date so they don't stay on disk forever.
     ///
     /// - Parameter now: The current date.
-    func prune(now: Date) throws {
+    /// - Returns: The records kept, oldest first.
+    @discardableResult
+    func prune(now: Date) throws -> [PendingRecord] {
         let (records, undecodable) = try scan()
         let all = records.sorted { $0.createdAt < $1.createdAt }
         let expired = all.filter { now.timeIntervalSince($0.createdAt) > maxAge }
@@ -313,10 +329,7 @@ actor DataContainer {
             let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
             if now.timeIntervalSince(modified) > maxAge { try? FileManager.default.removeItem(at: url) }
         }
-    }
-
-    private func load() throws -> [PendingRecord] {
-        try scan().records
+        return Array(fresh.dropFirst(overflow.count))
     }
 
     private func scan() throws -> (records: [PendingRecord], undecodable: [URL]) {

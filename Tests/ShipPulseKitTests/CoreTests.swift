@@ -57,6 +57,20 @@ import ShipPulseKitCore
         #expect(group.hitchRatio == 0.1)
     }
 
+    @Test func missingSamplesDoNotLowerMemoryPercentiles() {
+        let sampled = MetricSummary(values: [.peakMemoryMB: 200, .suspendedMemoryMB: 40, .hitchRatio: 0])
+        let missing = MetricSummary(values: [.peakMemoryMB: 0, .suspendedMemoryMB: 0, .pixelLuminance: 0, .hitchRatio: 0])
+        let group = Aggregation.group([("x", sampled), ("x", missing)])[0]
+        #expect(group.deviceCount == 2)
+        #expect(group.samples == [.peakMemoryMB: [200], .suspendedMemoryMB: [40], .hitchRatio: [0, 0]])
+    }
+
+    @Test func removesOnlyMissingSamples() {
+        var summary = MetricSummary(values: [.peakMemoryMB: 0, .suspendedMemoryMB: 40, .pixelLuminance: 0, .foregroundSeconds: 0])
+        summary.removeMissingSamples()
+        #expect(summary.values == [.suspendedMemoryMB: 40, .foregroundSeconds: 0])
+    }
+
     @Test func groupsByScreenState() {
         let feed = StateSummary(domain: Schema.screenDomain, label: "Feed", durationSeconds: 60, metrics: MetricSummary(values: [MetricKey.hitchSeconds: 2, MetricKey.animationSeconds: 20]))
         let settings = StateSummary(domain: Schema.screenDomain, label: "Settings", durationSeconds: 30, metrics: MetricSummary(values: [MetricKey.hitchSeconds: 0, MetricKey.animationSeconds: 10]))
@@ -164,6 +178,13 @@ import ShipPulseKitCore
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         #expect(String(decoding: try encoder.encode(report), as: UTF8.self) == golden)
+    }
+
+    @Test func deliveryDelayIsOptional() throws {
+        let old = try JSONDecoder().decode(DailyReport.self, from: Data(golden.utf8))
+        #expect(old.deliveryDelaySeconds == nil)
+        let new = DailyReport(overall: MetricSummary(), deliveryDelaySeconds: 48_600)
+        #expect(try JSONDecoder().decode(DailyReport.self, from: JSONEncoder().encode(new)) == new)
     }
 
     /// Every key string 0.1.0 wrote, from its `MetricKey` string constants.

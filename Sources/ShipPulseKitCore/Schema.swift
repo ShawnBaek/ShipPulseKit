@@ -17,7 +17,7 @@ public enum Schema {
         case diagnosticPayload = "SPDiagnosticPayload"
         /// One per install, queued from the first launch until CloudKit accepts it.
         case install = "SPInstall"
-        /// One per install per UTC day the app is opened.
+        /// One per install per UTC day the app is opened. A background launch isn't an open.
         case activeDay = "SPActiveDay"
         /// Written by the ShipPulse app; read by ShipPulseKit for sampling rates.
         case config = "SPConfig"

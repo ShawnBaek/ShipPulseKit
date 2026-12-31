@@ -65,7 +65,9 @@ public enum MetricKey: Hashable, Sendable {
     case backgroundAudioSeconds
     /// Time using location in the background, in seconds.
     ///
-    /// From MetricKit's `totalBackgroundLocationTime`.
+    /// From MetricKit's `totalBackgroundLocationTime`. On iOS 27.2 and 27.3 MetricKit reported
+    /// `0` for an app that did track location in the background, so `0` doesn't prove the app
+    /// didn't. ``locationSeconds(_:)`` still counted that time.
     case backgroundLocationSeconds
 
     // MARK: CPU and GPU
@@ -87,11 +89,13 @@ public enum MetricKey: Hashable, Sendable {
 
     /// Peak memory, in megabytes. A per-device snapshot.
     ///
-    /// From MetricKit's `peakMemory`.
+    /// From MetricKit's `peakMemory`. Missing when MetricKit has no sample; SDK versions before
+    /// 0.2.9 stored `0` then.
     case peakMemoryMB
     /// Average memory while suspended, in megabytes. A per-device snapshot.
     ///
-    /// From MetricKit's `suspendedMemory`.
+    /// From MetricKit's `suspendedMemory`. Missing when MetricKit has no sample; SDK versions
+    /// before 0.2.9 stored `0` then.
     case suspendedMemoryMB
 
     // MARK: Network
@@ -160,7 +164,8 @@ public enum MetricKey: Hashable, Sendable {
 
     /// Average pixel luminance, in MetricKit's luminance unit. A per-device snapshot.
     ///
-    /// From MetricKit's `pixelLuminance`.
+    /// From MetricKit's `pixelLuminance`. Missing when MetricKit has no sample; SDK versions
+    /// before 0.2.9 stored `0` then.
     case pixelLuminance
     /// Frames per second for one Metal layer. A per-device snapshot.
     ///
@@ -195,9 +200,11 @@ public enum MetricKey: Hashable, Sendable {
     ///
     /// - Parameter reason: Why the app was terminated.
     case backgroundTermination(BackgroundTerminationReason)
-    /// Time using location at one accuracy, in seconds.
+    /// Time tracking location at one requested accuracy, in seconds, in the foreground and
+    /// background.
     ///
-    /// From MetricKit's `locationActivityTime`.
+    /// From MetricKit's `locationActivityTime`. It is how long the app had location updates
+    /// running, not how long the GPS hardware was on.
     ///
     /// - Parameter accuracy: The requested location accuracy.
     case locationSeconds(LocationAccuracy)
@@ -256,6 +263,15 @@ public enum MetricKey: Hashable, Sendable {
             return canonical.isDistribution
         default: return Self.distributionKeys.contains(self)
         }
+    }
+
+    private static let sampledKeys: Set<MetricKey> = [.peakMemoryMB, .suspendedMemoryMB, .pixelLuminance]
+
+    /// Whether a value means MetricKit took no sample, because the measure is never zero.
+    ///
+    /// - Parameter value: The value stored under this key.
+    func isMissingSample(_ value: Double) -> Bool {
+        value == 0 && Self.sampledKeys.contains(self)
     }
 
     /// The 0.1.0 set of snapshot keys.

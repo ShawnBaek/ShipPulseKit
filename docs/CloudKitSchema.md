@@ -16,7 +16,7 @@ All types carry the same context fields: `bundleID`, `appVersion`, `build`, `osV
 | `SPMetricSummary` | install × MetricKit report (about a day) | SDK | **Every** MetricKit metric: `summary` holds a `DailyReport` (all 30 iOS 27 metric types flattened into histograms, values, counts and signposts, plus a per-screen breakdown); `report` holds the raw MetricKit JSON (zlib). Both are compressed; together they are a few KB |
 | `SPDiagnosticPayload` | diagnostic | SDK | One crash, hang, app-launch, CPU, disk-write or memory diagnostic with call stacks (`payload`, zlib JSON). `kind`, `durationMs`, `terminationCategory`, `signal` and `exceptionType` are queryable |
 | `SPInstall` | install | SDK | `installID`, `firstLaunch`; denominator for retention cohorts |
-| `SPActiveDay` | install × UTC day opened | SDK | `day`, `daysSinceInstall`; numerator for Dn retention |
+| `SPActiveDay` | install × UTC day opened in the foreground | SDK | `day`, `daysSinceInstall`; numerator for Dn retention |
 | `SPConfig` | app (`config-<bundleID>`) | ShipPulse app | `sampleRate`, `diagnosticSampleRate` the SDK reads once a day |
 
 ### Oversized payloads
@@ -67,11 +67,30 @@ Fields used in filters are `QUERYABLE`, and fields used for ordering are `SORTAB
 `SPMetricSummary.isTestFlight` repeats what MetricKit reports, and on iOS 27.2 and 27.3
 MetricKit reported `false` in daily reports from TestFlight builds. Its diagnostic reports from
 TestFlight builds said `true`. Filtering by `build` helps only while a build isn't on both
-TestFlight and the App Store.
+TestFlight and the App Store. StoreKit's `AppTransaction.environment` can't fill the gap: it
+says `sandbox` for development builds too, and it describes the running app, not the build the
+report covers.
+
+`createdTimestamp - timeEnd` is not upload delay alone. MetricKit delivers a report at most once
+a day and only while the app runs, so a report waits until the next launch.
+`DailyReport.deliveryDelaySeconds` (0.2.9 and later) holds that part; the rest is upload delay.
+
+MetricKit reports zero memory and luminance when it took no sample, for example on a day the app
+only ran in the background. The SDK leaves those values out since 0.2.9, and
+`GroupAggregate.add(_:)` skips the zeros earlier versions stored. The raw `report` keeps them.
+
+`totalBackgroundLocationTime` was `0` on iOS 27.2 and 27.3 for an app that did track location in
+the background. `locationActivityTime` counts time with location updates running at each requested
+accuracy, foreground and background, not time with the GPS hardware on.
 
 MetricKit also delivers reports with an empty time range (`timeBegin == timeEnd`) that hold only
 file counts, file sizes and disk space. They are stored like any other report, but they aren't a
-day of use.
+day of use. Daily reports don't carry these sizes, so the snapshots are their only source.
+
+On iOS, SDK versions before 0.2.9 also wrote an `SPActiveDay` when the system launched the app in
+the background, so earlier retention of an app with background modes is too high. Such a day can
+be ruled out only when reports other than storage snapshots cover the whole UTC day and all have
+zero `foregroundSeconds`. A missing report proves nothing.
 
 ## Volume and sampling
 

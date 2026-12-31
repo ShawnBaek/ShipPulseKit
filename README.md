@@ -103,7 +103,7 @@ The container schema defines one role and five record types.
 | `SPMetricSummary` | Install and MetricKit report window | Full-day and per-state `summary`, plus the raw `report` when available |
 | `SPDiagnosticPayload` | Diagnostic | `kind`, selected queryable fields, and a redacted `payload` with call stacks |
 | `SPInstall` | Install | `installID` and `firstLaunch` for retention cohorts |
-| `SPActiveDay` | Install and UTC active day | `day` and `daysSinceInstall` for retention |
+| `SPActiveDay` | Install and UTC day the app was opened (background launches don't count on iOS) | `day` and `daysSinceInstall` for retention |
 | `SPConfig` | App | Optional `sampleRate` and `diagnosticSampleRate` |
 
 The four SDK types also carry `bundleID`, `appVersion`, `build`, `osVersion`, `device` and
