@@ -46,7 +46,10 @@ ShipPulse container, and which choice they want:
   `SP`-prefixed record types to its schema.
 
 To add a container, use **Signing & Capabilities → iCloud → CloudKit** on every target that runs
-the SDK. This changes signing and the App ID, so **Ask** first.
+the SDK. This changes signing and the App ID, so **Ask** first. If the shared container doesn't exist
+yet, tell the person to register it: click **+** under the containers list and enter
+`iCloud.<Team ID>.shippulse`, with the Team ID from **Membership details** in their Apple Developer
+account. In their other apps they refresh the list and check the same container.
 
 - **Append it after the app's own containers.** Code that doesn't name a container uses the first
   one, so a new first entry can redirect the app's own sync.

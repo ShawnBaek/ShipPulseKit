@@ -61,10 +61,7 @@ safely, and checking that records arrive.
    - **One container for all your apps.** Create a container only for ShipPulse and name it
      `iCloud.<Team ID>.shippulse`, for example `iCloud.ABCDE12345.shippulse`. Your Team ID is
      unique, so the name can't clash with another developer's, and every app of yours can work it
-     out. Apple doesn't let you rename or delete a container. In each app, open
-     **Signing & Capabilities → + iCloud**, check **CloudKit** and add the container, on every
-     platform target that runs the SDK. Then pass it to `Configuration(containerIdentifier:)`.
-     Every record carries its app's `bundleID`, so ShipPulse keeps the apps apart, and sampling
+     out. [Register it](#register-the-shared-container) once, then add it to each app. Every record carries its app's `bundleID`, so ShipPulse keeps the apps apart, and sampling
      rates are set per app. The apps must belong to the same developer team.
    - **A container per app.** Call `start()` without arguments to use the first container in the
      app's entitlements, or pass another one. ShipPulseKit writes `SP`-prefixed record types
@@ -74,6 +71,26 @@ safely, and checking that records arrive.
    and add the ShipPulse container after it**, because code that doesn't name a container uses the
    first one. To move an app that already sends records, read
    [Moving to another container](#moving-to-another-container).
+
+   #### Register the shared container
+
+   1. Find your Team ID: sign in to your [Apple Developer account](https://developer.apple.com/account)
+      and open **Membership details**. It has 10 characters, such as `ABCDE12345`.
+   2. In your first app's Xcode project, select the app target and open **Signing & Capabilities**.
+      Add the **iCloud** capability if it's missing, and check **CloudKit**.
+   3. Under the containers list, click **+**, enter `iCloud.<Team ID>.shippulse` with your own Team ID,
+      and click **OK**. Xcode registers the container in your developer account and selects it for the
+      app. Check the spelling first: **you can't rename or delete a container.**
+   4. In each of your other apps, open the same list, click the refresh button and check the
+      container. Don't create another one.
+   5. Repeat this for every platform target that runs the SDK, such as a separate watchOS app.
+   6. Pass the container in each app:
+
+      ```swift
+      try ShipPulseKit.start(Configuration(containerIdentifier: "iCloud.ABCDE12345.shippulse"))
+      ```
+
+   Apple's guide: [Configuring iCloud services](https://developer.apple.com/documentation/xcode/configuring-icloud-services).
 2. Check an existing container against the schema shipped with this SDK and add any missing fields. For a new integration, import
    [`CloudKit/ShipPulseKit.ckdb`](CloudKit/ShipPulseKit.ckdb) into the
    **Development** environment with `xcrun cktool import-schema`. Import **replaces** the
