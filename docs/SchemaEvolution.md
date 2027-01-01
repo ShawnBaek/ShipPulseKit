@@ -4,8 +4,9 @@ How ShipPulseKit changes its data format without breaking apps that already ship
 
 Three facts shape every decision here:
 
-1. **The schema lives in every host app's container.** Each developer deploys
-   `CloudKit/ShipPulseKit.ckdb` into their own container, on their own schedule.
+1. **The schema lives in each developer's containers.** Each developer deploys
+   `CloudKit/ShipPulseKit.ckdb` into their own container, on their own schedule. Apps sharing a
+   container can use different SDK versions, so its schema must suit the newest one.
 2. **Production schema is add-only.** Once a record type or field is deployed to Production,
    it can't be renamed, removed or retyped.
 3. **Old SDK versions keep writing for years.** Users who never update an app keep sending

@@ -13,6 +13,10 @@ ShipPulseKit sends MetricKit reports, diagnostics and retention data to your own
 
 MetricKit and retention need iOS, iPadOS, macOS, watchOS or visionOS 27 or later. Use a physical device to check delivery. Apple Ads attribution works separately on iOS and iPadOS 17 or later.
 
+> **Several apps? Share one container.** We recommend one ShipPulse container for all apps of your
+> team: one schema to deploy and one API token to read them all. Each app can still use a container of
+> its own. [Choose a container](#1-enable-cloudkit).
+
 > **Using an existing container?** Export the Development schema and merge the ShipPulseKit definitions before importing. A schema import replaces the entire schema. [Check the setup steps](docs/CloudKitSchema.md#installing-the-schema).
 
 Once you’ve set up the schema and added the package, call this when your app launches.
@@ -21,7 +25,9 @@ Once you’ve set up the schema and added the package, call this when your app l
 import ShipPulseKit
 
 do {
-    try ShipPulseKit.start()
+    try ShipPulseKit.start(Configuration(
+        containerIdentifier: "iCloud.ABCDE12345.shippulse"   // the container your apps share
+    ))
 } catch {
     print(error.localizedDescription)
 }
@@ -42,15 +48,32 @@ safely, and checking that records arrive.
 
 ## 1. Enable CloudKit
 
-1. Pick a container. **The container your app already uses is fine.** ShipPulseKit writes
-   `SP`-prefixed record types alongside the app's own records.
-   - **Your app already has iCloud with CloudKit:** call `start()` without arguments to use
-     the first container in your entitlements.
-   - **You want a separate container** (to keep metrics apart, or because the first
-     container in your entitlements isn't the one you want): in Xcode, open
-     **Signing & Capabilities → + iCloud**, check **CloudKit** and add it, on every
-     platform target that runs the SDK. Then pass it to
-     `Configuration(containerIdentifier:)`.
+1. Pick a container.
+
+   | | One container for all your apps (recommended) | A container per app |
+   | --- | --- | --- |
+   | Schema to deploy and upgrade | Once | Once per app |
+   | API tokens for ShipPulse | One | One per app |
+   | The app's own iCloud data | Stays in its own container | Can share the container |
+   | A leaked token exposes | The records of every app | The records of one app |
+   | `___createdBy` links one iCloud account's records | Across your apps | Within one app |
+
+   - **One container for all your apps.** Create a container only for ShipPulse and name it
+     `iCloud.<Team ID>.shippulse`, for example `iCloud.ABCDE12345.shippulse`. Your Team ID is
+     unique, so the name can't clash with another developer's, and every app of yours can work it
+     out. Apple doesn't let you rename or delete a container. In each app, open
+     **Signing & Capabilities → + iCloud**, check **CloudKit** and add the container, on every
+     platform target that runs the SDK. Then pass it to `Configuration(containerIdentifier:)`.
+     Every record carries its app's `bundleID`, so ShipPulse keeps the apps apart, and sampling
+     rates are set per app. The apps must belong to the same developer team.
+   - **A container per app.** Call `start()` without arguments to use the first container in the
+     app's entitlements, or pass another one. ShipPulseKit writes `SP`-prefixed record types
+     alongside the app's own records.
+
+   An app can have several containers. **Keep the app's own container first in the entitlements
+   and add the ShipPulse container after it**, because code that doesn't name a container uses the
+   first one. To move an app that already sends records, read
+   [Moving to another container](#moving-to-another-container).
 2. Check an existing container against the schema shipped with this SDK and add any missing fields. For a new integration, import
    [`CloudKit/ShipPulseKit.ckdb`](CloudKit/ShipPulseKit.ckdb) into the
    **Development** environment with `xcrun cktool import-schema`. Import **replaces** the
@@ -62,7 +85,7 @@ safely, and checking that records arrive.
    Debug builds write to the
    Development environment; TestFlight and App Store builds write to Production. Until the
    schema is in Production, nothing arrives: release builds keep records on the device for up
-   to 30 days (at most 500 records), then drop the oldest. In a shared container, Deploy
+   to 30 days (at most 500 records), then drop the oldest. In a container with other data, Deploy
    ships *every* pending Development change, so check that the diff lists only the
    ShipPulseKit role and record types (plus the `Users` index from step 4, if you added it).
 4. Optionally give your own iCloud user the `ShipPulseAdmin`
@@ -79,7 +102,7 @@ from the App ID in the developer portal and add it back to clear the stale link.
 
 ### SwiftPM schema automation
 
-Adding the Swift package installs the SDK. Use the schema setup above for each container and deploy new fields when upgrading.
+Adding the Swift package installs the SDK. Use the schema setup above once per container and deploy new fields when upgrading.
 
 A SwiftPM command plugin could prepare the schema in one developer-invoked action in Xcode:
 
@@ -146,19 +169,19 @@ On iOS 17 and later, participating apps can select the `ShipPulseKit` product an
 import ShipPulseKit
 
 // Call on launch. Call refresh() when the app returns to the foreground.
-await ShipPulseKit.acquisition.start()
+await ShipPulseKit.acquisition.start(containerIdentifier: "iCloud.ABCDE12345.shippulse")
 ```
 
 Use `ShipPulseKit.acquisition.purchase(_:)` for a StoreKit purchase, or use
 `purchaseOptions()` and `observe(_:)` with a StoreKit paywall. The host still
-verifies the transaction, grants access and finishes it. Acquisition uses the
-first existing CloudKit container in the host’s entitlements. If you pass a custom
-container to `ShipPulseKit.start`, pass the same identifier to
-`ShipPulseKit.acquisition.start(containerIdentifier:)`. When upgrading from 0.2.4, replace
+verifies the transaction, grants access and finishes it. Pass the same container to
+`ShipPulseKit.start` and `ShipPulseKit.acquisition.start(containerIdentifier:)`; without one,
+acquisition uses the first CloudKit container in the host’s entitlements. When upgrading from 0.2.4, replace
 the first `refresh()` call with `start()` to select the destination before uploading. Add the
 [`SPAcquisitionStage` schema](CloudKit/Acquisition.ckdb) to that container’s public
 database. StoreKit continues to work in apps without an existing CloudKit container.
-The metrics APIs require OS 27 and keep their separate `ShipPulseKit.start()` entry point.
+The metrics APIs require OS 27 and keep their separate `ShipPulseKit.start()` entry point:
+`acquisition.start` alone sends no metrics, diagnostics or retention.
 
 ## 3. Start
 
@@ -168,7 +191,7 @@ The metrics APIs require OS 27 and keep their separate `ShipPulseKit.start()` en
 @main
 struct MyApp: App {
     init() {
-        do { try ShipPulseKit.start() }
+        do { try ShipPulseKit.start(Configuration(containerIdentifier: "iCloud.ABCDE12345.shippulse")) }
         catch { print(error.localizedDescription) }   // app runs on without metrics
     }
     var body: some Scene { WindowGroup { ContentView() } }
@@ -180,7 +203,9 @@ struct MyApp: App {
 ```swift
 func application(_ application: UIApplication,
                  didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-    do { try ShipPulseKit.start() } catch { print(error.localizedDescription) }
+    do {
+        try ShipPulseKit.start(Configuration(containerIdentifier: "iCloud.ABCDE12345.shippulse"))
+    } catch { print(error.localizedDescription) }
     return true
 }
 ```
@@ -209,19 +234,26 @@ ShipPulseKit.withAnimation("CardFlip", .spring) { flipped.toggle() }
 
 More APIs: [docs/HitchTracking.md](docs/HitchTracking.md).
 
-## Custom CloudKit
+## Configuration
 
-```swift
-try ShipPulseKit.start(Configuration(
-    containerIdentifier: "iCloud.com.example.metrics"
-))
-```
-
-Omit `containerIdentifier` to use the first container in the app's entitlements.
+`containerIdentifier` names the container records go to. Omit it to use the first container in the
+app's entitlements.
 
 Other options: `collectsMetrics`, `collectsDiagnostics`, `tracksRetention`, `sampling`,
 `diagnosticSampling`, `additionalStateDomains`, `tracksScreensAutomatically`, `maxPendingRecordAge`
 (default 30 days) and `maxPendingRecords` (default 500).
+
+### Moving to another container
+
+An app writes to one container at a time. After an update that changes `containerIdentifier`:
+
+- Records already uploaded stay in the old container. Records still queued on the device go to the
+  new one.
+- People who don't update keep sending to the old container, so keep its token until they have.
+- An install the old container already accepted isn't sent to the new one. Its active days are, so
+  the new container has no `SPInstall` record, and no cohort, for those installs.
+
+An app that hasn't sent records yet has nothing to move.
 
 ### Upgrading from 0.2.x
 
@@ -313,7 +345,8 @@ and reset when the app is deleted.
 
 Public database records are readable by clients of the container.
 CloudKit stamps each record with the creator's container-scoped user record ID
-(`___createdBy`), which links records from one iCloud account. For the privacy label,
+(`___createdBy`), which links records from one iCloud account. When apps share a container, that
+includes records from all of them, so consider it in each app's privacy label. For the privacy label,
 declare *Diagnostics → Performance Data* and *Crash Data*, used for app functionality and
 analytics, not for tracking. Whether you also mark them linked to identity depends on your
 own policy; see [docs/CloudKitSchema.md](docs/CloudKitSchema.md#privacy).

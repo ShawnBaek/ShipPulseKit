@@ -9,7 +9,8 @@ To add ShipPulseKit to an app instead, follow
 
 ShipPulseKit is a Swift package that third-party apps embed. It collects MetricKit metrics
 and diagnostics plus anonymous retention signals, queues them on
-disk, and uploads them to the **host app's own CloudKit container**. There is no server.
+disk, and uploads them to a **CloudKit container the developer owns**. There is no server. One
+container shared by all apps of a team is the recommended setup; a container per app also works.
 
 The [ShipPulse](https://github.com/ShawnBaek/ShipPulse) app reads those records.
 `ShipPulseKitCore` is shared by both sides.
@@ -29,7 +30,7 @@ Sources/ShipPulseKit/         The SDK: Engine, MetricKitCollector, ReportMapper,
                               CloudKitEntitlements (checked before touching CKContainer)
 Sources/ShipPulseKitObjC/     One function: catches an NSException CloudKit raises. It can't
                               catch CloudKit's trap when the app has no iCloud entitlement.
-CloudKit/ShipPulseKit.ckdb    Schema fragment, merged into each host container
+CloudKit/ShipPulseKit.ckdb    Schema fragment, merged into each container that receives records
 docs/                         CloudKitSchema.md, HitchTracking.md
 Sources/*/*.docc/             DocC landing pages (Product → Build Documentation in Xcode)
 Tests/ShipPulseKitTests/      Swift Testing

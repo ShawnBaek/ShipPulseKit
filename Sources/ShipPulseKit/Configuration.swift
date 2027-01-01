@@ -6,12 +6,14 @@ import Foundation
 /// something off:
 ///
 /// ```swift
-/// try ShipPulseKit.start(.init(containerIdentifier: "iCloud.com.example.metrics"))
+/// try ShipPulseKit.start(.init(containerIdentifier: "iCloud.ABCDE12345.shippulse"))
 /// ```
 public struct Configuration: Sendable, Equatable {
-    /// The iCloud container identifier, for example `iCloud.com.example.app`.
+    /// The iCloud container identifier, for example `iCloud.ABCDE12345.shippulse`.
     ///
-    /// `nil` uses the first container in the app's entitlements.
+    /// Use one container for all apps of your team, named after your Team ID, so they share a
+    /// schema and an API token; records carry each app's bundle identifier. `nil` uses the first
+    /// container in the app's entitlements.
     public var containerIdentifier: String?
     /// Whether daily MetricKit metric reports are recorded.
     public var collectsMetrics: Bool
