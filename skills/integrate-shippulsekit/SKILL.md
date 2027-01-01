@@ -41,9 +41,13 @@ ShipPulse container, and which choice they want:
   renamed or deleted, so **Ask** before creating it. All apps must belong to the same team. Tell
   the person that one token then reads every app, and that `___createdBy` links one iCloud
   account's records across those apps.
-- **A container per app:** `ShipPulseKit.start()` without arguments uses the **first** container in
-  the entitlements. Confirm that the first entry is the container you mean. ShipPulseKit only adds
-  `SP`-prefixed record types to its schema.
+- **A container per app:** name it with `.custom("iCloud.…")`. ShipPulseKit only adds `SP`-prefixed
+  record types to its schema.
+
+The choice is a required argument, and there is no fallback: `.default` is `iCloud.<Team ID>.shippulse`,
+with the Team ID read from the app's signature. The app must also list the container in its
+entitlements. If it doesn't, a signed debug build stops with an assertion; release and unsigned
+builds throw `.iCloudContainerUnavailable` and send nothing.
 
 To add a container, use **Signing & Capabilities → iCloud → CloudKit** on every target that runs
 the SDK. This changes signing and the App ID, so **Ask** first. If the shared container doesn't exist
@@ -53,9 +57,9 @@ account. In their other apps they refresh the list and check the same container.
 
 - **Append it after the app's own containers.** Code that doesn't name a container uses the first
   one, so a new first entry can redirect the app's own sync.
-- Pass it explicitly, and pass the same one to acquisition if the app uses it:
-  `ShipPulseKit.start(Configuration(containerIdentifier: "iCloud.…"))` and
-  `ShipPulseKit.acquisition.start(containerIdentifier: "iCloud.…")`.
+- Pass the same choice to acquisition if the app uses it:
+  `ShipPulseKit.start(Configuration(container: .default))` and
+  `ShipPulseKit.acquisition.start(container: .default)`.
 
 If a released version of the app already sends records to another container, read "Moving to
 another container" in the README and **Ask** before changing it: history stays behind, and installs
@@ -71,20 +75,20 @@ which ones are in use; unused configurations can be skipped.
 1. Add the package, then add the `ShipPulseKit` product to each target:
 
    ```swift
-   .package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.2.4")
+   .package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.3.0")
    ```
 
    Check the latest release tag first; tags are plain `major.minor.patch`.
 
-2. Call `start()` **once**, early, behind the app's test and preview guards. A second call
-   throws `alreadyStarted`. `start()` throws `ShipPulseKitError` only when there is no
+2. Call `start(_:)` **once**, early, behind the app's test and preview guards. A second call
+   throws `alreadyStarted`. Otherwise `start(_:)` throws `ShipPulseKitError` only when there is no
    usable iCloud container; log the error and let the app keep running.
 
    ```swift
    // UIKit: application(_:didFinishLaunchingWithOptions:)
    if !isRunningTestsOrPreviews {
        do {
-           try ShipPulseKit.start(Configuration(containerIdentifier: "iCloud.ABCDE12345.shippulse"))
+           try ShipPulseKit.start(Configuration(container: .default))
        } catch {
            logger.error("ShipPulseKit disabled: \(error.localizedDescription, privacy: .public)")
        }
@@ -97,7 +101,7 @@ which ones are in use; unused configurations can be skipped.
    struct MyApp: App {
        init() {
            do {
-               try ShipPulseKit.start(Configuration(containerIdentifier: "iCloud.ABCDE12345.shippulse"))
+               try ShipPulseKit.start(Configuration(container: .default))
            } catch { /* log; the app runs on without metrics */ }
        }
        var body: some Scene { WindowGroup { ContentView() } }
@@ -106,7 +110,7 @@ which ones are in use; unused configurations can be skipped.
 
    Don't use `try!`, force unwraps, or `fatalError` around the SDK.
 
-   `ShipPulseKit.acquisition.start()` is separate. An app that only calls it sends no metrics,
+   `ShipPulseKit.acquisition.start(container:)` is separate. An app that only calls it sends no metrics,
    diagnostics or retention.
 
 ## 4. Optional: screens, regions and launch work

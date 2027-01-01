@@ -15,17 +15,18 @@ has no MetricKit, so it sends retention only.
 
 ```swift
 do {
-    try ShipPulseKit.start(Configuration(containerIdentifier: "iCloud.ABCDE12345.shippulse"))
+    try ShipPulseKit.start(Configuration(container: .default))
 } catch {
     print(error.localizedDescription)
 }
 ```
 
-One container for all apps of your team, named `iCloud.<Team ID>.shippulse`, is recommended: you
-deploy the schema once and read every app with one API token. A container per app works too.
+`.default` is one container for all apps of your team, `iCloud.<Team ID>.shippulse`: you deploy the
+schema once and read every app with one API token. Use `.custom(_:)` for a container per app.
 
 Enable **Signing & Capabilities → iCloud → CloudKit** with a container before calling
-``ShipPulseKit/ShipPulseKit/start(_:)``. Without a usable container it throws
+``ShipPulseKit/ShipPulseKit/start(_:)``. Without a usable container a signed debug build stops with
+an assertion, and any other build throws
 ``ShipPulseKitError`` with code ``ShipPulseKitError/Code/iCloudContainerUnavailable`` instead of
 crashing, and the app runs on without metrics.
 
@@ -50,6 +51,7 @@ stay on disk for
 
 - ``ShipPulseKit/ShipPulseKit/start(_:)``
 - ``Configuration``
+- ``ShipPulseContainer``
 - ``SamplingMode``
 - ``ShipPulseKitError``
 

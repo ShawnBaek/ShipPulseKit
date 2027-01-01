@@ -13,9 +13,10 @@ ShipPulseKit sends MetricKit reports, diagnostics and retention data to your own
 
 MetricKit and retention need iOS, iPadOS, macOS, watchOS or visionOS 27 or later. Use a physical device to check delivery. Apple Ads attribution works separately on iOS and iPadOS 17 or later.
 
-> **Several apps? Share one container.** We recommend one ShipPulse container for all apps of your
-> team: one schema to deploy and one API token to read them all. Each app can still use a container of
-> its own. [Choose a container](#1-enable-cloudkit).
+> **You choose the container, and the app must be entitled to it.** `.default` is
+> `iCloud.<Team ID>.shippulse`, one container shared by all apps of your team: one schema to deploy
+> and one API token to read them all. `.custom("iCloud.…")` is any other container. ShipPulseKit never
+> falls back to another one. [Choose a container](#1-enable-cloudkit).
 
 > **Using an existing container?** Export the Development schema and merge the ShipPulseKit definitions before importing. A schema import replaces the entire schema. [Check the setup steps](docs/CloudKitSchema.md#installing-the-schema).
 
@@ -25,9 +26,7 @@ Once you’ve set up the schema and added the package, call this when your app l
 import ShipPulseKit
 
 do {
-    try ShipPulseKit.start(Configuration(
-        containerIdentifier: "iCloud.ABCDE12345.shippulse"   // the container your apps share
-    ))
+    try ShipPulseKit.start(Configuration(container: .default))   // iCloud.<Team ID>.shippulse
 } catch {
     print(error.localizedDescription)
 }
@@ -61,16 +60,25 @@ safely, and checking that records arrive.
    - **One container for all your apps.** Create a container only for ShipPulse and name it
      `iCloud.<Team ID>.shippulse`, for example `iCloud.ABCDE12345.shippulse`. Your Team ID is
      unique, so the name can't clash with another developer's, and every app of yours can work it
-     out. [Register it](#register-the-shared-container) once, then add it to each app. Every record
+     out. [Register it](#register-the-shared-container) once, add it to each app, and start with
+     `.default`. ShipPulseKit reads the Team ID from the app's signature. Every record
      carries its app's `bundleID`, so ShipPulse keeps the apps apart, and sampling rates are set per
      app. The apps must belong to the same developer team.
-   - **A container per app.** Call `start()` without arguments to use the first container in the
-     app's entitlements, or pass another one. ShipPulseKit writes `SP`-prefixed record types
-     alongside the app's own records.
+   - **A container per app.** Name it: `.custom("iCloud.com.example.app")`. ShipPulseKit writes
+     `SP`-prefixed record types alongside the app's own records.
+
+   **Both steps are needed in every app:** list the container in the app's iCloud entitlements, and
+   pass it to `start`.
+
+   | Entitlements | Code | Result |
+   | --- | --- | --- |
+   | Lists the shared container | `.default` | Records go to `iCloud.<Team ID>.shippulse` |
+   | Lists the container you name | `.custom("iCloud.…")` | Records go to that container |
+   | Doesn't list the chosen container | Either | A signed debug build stops with an assertion. A release build, or an unsigned one such as a CI test host, throws `.iCloudContainerUnavailable` and sends nothing |
 
    An app can have several containers. **Keep the app's own container first in the entitlements
-   and add the ShipPulse container after it**, because code that doesn't name a container uses the
-   first one. To move an app that already sends records, read
+   and add the ShipPulse container after it**, because the app's own code uses the first one when it
+   doesn't name a container, as with `CKContainer.default()`. To move an app that already sends records, read
    [Moving to another container](#moving-to-another-container).
 
    #### Register the shared container
@@ -86,10 +94,10 @@ safely, and checking that records arrive.
    4. In each of your other apps, open the same list, click the refresh button and check the
       container. Don't create another one.
    5. Repeat this for every platform target that runs the SDK, such as a separate watchOS app.
-   6. Pass the container in each app:
+   6. Start with the default container in each app:
 
       ```swift
-      try ShipPulseKit.start(Configuration(containerIdentifier: "iCloud.ABCDE12345.shippulse"))
+      try ShipPulseKit.start(Configuration(container: .default))
       ```
 
    You can also register it on the developer website, under **Identifiers → iCloud Containers**. Its
@@ -171,8 +179,9 @@ this version**. Oversized reports use the optional `reportAsset`, `summaryAsset`
 
 Full field list and queries: [docs/CloudKitSchema.md](docs/CloudKitSchema.md).
 
-Without a usable container, `start()` throws a `ShipPulseKitError` whose `code` is
-`.iCloudContainerUnavailable` instead of crashing. CloudKit would crash an app that lacks
+Without a usable container, a release build's `start` throws a `ShipPulseKitError` whose `code` is
+`.iCloudContainerUnavailable` instead of crashing. A signed debug build stops with an assertion that
+names the container, so you notice before you ship. CloudKit would crash an app that lacks
 the entitlement, in a way no code can catch, so ShipPulseKit reads the entitlements from
 your app's executable first and doesn't call CloudKit without them. Your app keeps running
 without metrics.
@@ -180,7 +189,7 @@ without metrics.
 ## 2. Install
 
 ```swift
-.package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.2.7")
+.package(url: "https://github.com/ShawnBaek/ShipPulseKit.git", from: "0.3.0")
 ```
 
 ### Apple Ads attribution
@@ -191,18 +200,17 @@ On iOS 17 and later, participating apps can select the `ShipPulseKit` product an
 import ShipPulseKit
 
 // Call on launch. Call refresh() when the app returns to the foreground.
-await ShipPulseKit.acquisition.start(containerIdentifier: "iCloud.ABCDE12345.shippulse")
+await ShipPulseKit.acquisition.start(container: .default)
 ```
 
 Use `ShipPulseKit.acquisition.purchase(_:)` for a StoreKit purchase, or use
 `purchaseOptions()` and `observe(_:)` with a StoreKit paywall. The host still
 verifies the transaction, grants access and finishes it. Pass the same container to
-`ShipPulseKit.start` and `ShipPulseKit.acquisition.start(containerIdentifier:)`; without one,
-acquisition uses the first CloudKit container in the host’s entitlements. When upgrading from 0.2.4, replace
+`ShipPulseKit.start` and `ShipPulseKit.acquisition.start(container:)`. When upgrading from 0.2.4, replace
 the first `refresh()` call with `start()` to select the destination before uploading. Add the
 [`SPAcquisitionStage` schema](CloudKit/Acquisition.ckdb) to that container’s public
 database. StoreKit continues to work in apps without an existing CloudKit container.
-The metrics APIs require OS 27 and keep their separate `ShipPulseKit.start()` entry point:
+The metrics APIs require OS 27 and keep their separate `ShipPulseKit.start(_:)` entry point:
 `acquisition.start` alone sends no metrics, diagnostics or retention.
 
 ## 3. Start
@@ -213,7 +221,7 @@ The metrics APIs require OS 27 and keep their separate `ShipPulseKit.start()` en
 @main
 struct MyApp: App {
     init() {
-        do { try ShipPulseKit.start(Configuration(containerIdentifier: "iCloud.ABCDE12345.shippulse")) }
+        do { try ShipPulseKit.start(Configuration(container: .default)) }
         catch { print(error.localizedDescription) }   // app runs on without metrics
     }
     var body: some Scene { WindowGroup { ContentView() } }
@@ -226,7 +234,7 @@ struct MyApp: App {
 func application(_ application: UIApplication,
                  didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
     do {
-        try ShipPulseKit.start(Configuration(containerIdentifier: "iCloud.ABCDE12345.shippulse"))
+        try ShipPulseKit.start(Configuration(container: .default))
     } catch { print(error.localizedDescription) }
     return true
 }
@@ -239,7 +247,7 @@ subsystem: it logs a missing iCloud account, CloudKit error codes and each batch
 Starting the SDK enables the platform's supported collection. For automatic UIKit screen
 tracking, ShipPulseKit swizzles
 `UIViewController.viewDidAppear(_:)` to report each content view controller's class name.
-Turn it off with `Configuration(tracksScreensAutomatically: false)`.
+Turn it off with `Configuration(container: .default, tracksScreensAutomatically: false)`.
 
 ## Optional: screens and regions
 
@@ -258,8 +266,8 @@ More APIs: [docs/HitchTracking.md](docs/HitchTracking.md).
 
 ## Configuration
 
-`containerIdentifier` names the container records go to. Omit it to use the first container in the
-app's entitlements.
+`container` is required: `.default` for `iCloud.<Team ID>.shippulse`, or `.custom("iCloud.…")` for
+another container in the app's entitlements.
 
 Other options: `collectsMetrics`, `collectsDiagnostics`, `tracksRetention`, `sampling`,
 `diagnosticSampling`, `additionalStateDomains`, `tracksScreensAutomatically`, `maxPendingRecordAge`
@@ -267,7 +275,7 @@ Other options: `collectsMetrics`, `collectsDiagnostics`, `tracksRetention`, `sam
 
 ### Moving to another container
 
-An app writes to one container at a time. After an update that changes `containerIdentifier`:
+An app writes to one container at a time. After an update that changes `container`:
 
 - Records already uploaded stay in the old container. Records still queued on the device go to the
   new one.
@@ -278,6 +286,14 @@ An app writes to one container at a time. After an update that changes `containe
 An app that hasn't sent records yet has nothing to move.
 
 ### Upgrading from 0.2.x
+
+**Choose the container in code.** `start()` without a configuration no longer compiles.
+
+- If you passed `containerIdentifier: "iCloud.…"`, use `container: .custom("iCloud.…")`, or `.default`
+  if it is `iCloud.<Team ID>.shippulse`. The old parameter still works, with a warning.
+- If you passed nothing, records went to the first container in the app's entitlements. To keep
+  that, pass it as `.custom("iCloud.…")`. Using `.default` instead [moves the
+  app](#moving-to-another-container).
 
 Remove the old `database:` argument from `Configuration` calls. The SDK reuses the
 existing CloudKit schema. Every tagged release before 0.2.4 wrote to the public database,

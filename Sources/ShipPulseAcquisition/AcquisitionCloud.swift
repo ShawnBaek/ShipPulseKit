@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import ShipPulseKitCore
 
 public enum AcquisitionCloud {
     public enum AccessError: LocalizedError {
@@ -8,18 +9,16 @@ public enum AcquisitionCloud {
     }
 
     /// Opens a container already configured in the host app's CloudKit entitlements.
-    /// Pass nil to select the first listed container, as the metrics SDK does.
+    /// Pass nil to select the first listed container.
     public static func container(identifier: String?) throws -> CKContainer {
-        let identifier = try resolveContainerIdentifier(identifier, entitlements: .ofRunningApp())
-        return CKContainer(identifier: identifier)
+        let entitlements = CloudKitEntitlements.ofRunningApp()
+        guard let identifier = identifier ?? entitlements?.containers.first else { throw AccessError.missingEntitlement }
+        return CKContainer(identifier: try resolve(.custom(identifier), entitlements: entitlements))
     }
 
-    static func resolveContainerIdentifier(
-        _ identifier: String?,
-        entitlements: CloudKitEntitlements?
-    ) throws -> String {
-        guard let entitlements, entitlements.problem(opening: identifier) == nil,
-              let resolved = identifier ?? entitlements.containers.first else {
+    static func resolve(_ container: ShipPulseContainer, entitlements: CloudKitEntitlements?) throws -> String {
+        guard let entitlements, entitlements.problem(opening: container) == nil,
+              let resolved = entitlements.identifier(for: container) else {
             throw AccessError.missingEntitlement
         }
         return resolved

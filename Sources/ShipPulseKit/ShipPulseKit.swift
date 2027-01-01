@@ -30,11 +30,13 @@ extension ShipPulseKit {
     /// Starts collecting metrics, diagnostics and retention signals.
     ///
     /// Call it once from `application(_:didFinishLaunchingWithOptions:)` or your SwiftUI
-    /// `App` initializer. If it throws, the app keeps running without metrics:
+    /// `App` initializer. If it throws, the app keeps running without metrics. A signed debug
+    /// build whose entitlements don't list the container stops with an assertion instead, so
+    /// the mistake can't reach a release unnoticed:
     ///
     /// ```swift
     /// do {
-    ///     try ShipPulseKit.start()
+    ///     try ShipPulseKit.start(Configuration(container: .default))
     /// } catch {
     ///     print(error.localizedDescription)
     /// }
@@ -44,15 +46,21 @@ extension ShipPulseKit {
     /// starting anything, and every other ShipPulseKit API does nothing or just runs your
     /// code. The app needs no check of its own.
     ///
-    /// - Parameter configuration: Where records go and what is collected. The default
-    ///   writes to the public database of the first container in the app's
-    ///   entitlements.
+    /// - Parameter configuration: Where records go and what is collected.
     /// - Throws: ``ShipPulseKitError`` with code ``ShipPulseKitError/Code/iCloudContainerUnavailable``
     ///   when the app has no usable iCloud container, or
     ///   ``ShipPulseKitError/Code/alreadyStarted`` on a second call.
     @MainActor
-    public static func start(_ configuration: Configuration = Configuration()) throws(ShipPulseKitError) {
-        try start(configuration, isMetricKitAvailable: MetricKitSupport.isAvailable)
+    public static func start(_ configuration: Configuration) throws(ShipPulseKitError) {
+        do {
+            try start(configuration, isMetricKitAvailable: MetricKitSupport.isAvailable)
+        } catch {
+            // Unsigned builds, such as CI test hosts, have no entitlements to check, so they only throw.
+            if error.code == .iCloudContainerUnavailable, CloudKitEntitlements.ofRunningApp() != nil {
+                assertionFailure(error.localizedDescription)
+            }
+            throw error
+        }
     }
 
     /// ``start(_:)`` with the MetricKit check passed in, so tests can reach the missing case.

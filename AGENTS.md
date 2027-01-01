@@ -20,7 +20,8 @@ The [ShipPulse](https://github.com/ShawnBaek/ShipPulse) app reads those records.
 ```
 Package.swift                 iOS / macOS / watchOS / visionOS 27+
 Sources/ShipPulseKitCore/     Pure Swift, no Apple-UI or CloudKit: Schema, MetricSummary /
-                              DailyReport, Histogram, Aggregation, Sampling.
+                              DailyReport, Histogram, Aggregation, Sampling,
+                              ShipPulseContainer (`.default` or `.custom`).
                               Also imported by the ShipPulse app.
 Sources/ShipPulseKit/         The SDK: Engine, MetricKitCollector, ReportMapper,
                               DataContainer (sole owner of on-device state: queued
@@ -63,8 +64,9 @@ Import replaces the whole schema of the target environment.
 1. **Never crash or block the host app.**
    - No `fatalError`, force unwraps on external data, or `try!` in `Sources/ShipPulseKit`.
    - Keep main-thread work tiny.
-   - A missing iCloud container makes `start()` throw `ShipPulseKitError`; nothing else
-     fails. Without the entitlement CloudKit traps on iOS, which nothing can catch, so
+   - A missing iCloud container makes `start(_:)` throw `ShipPulseKitError`; nothing else
+     fails. The one deliberate exception is `assertionFailure` in signed debug builds whose
+     entitlements don't list the chosen container. Release builds only throw. Without the entitlement CloudKit traps on iOS, which nothing can catch, so
      `CloudKitEntitlements` must pass before any `CKContainer` call.
 2. **Schema changes go in three places in one change:**
    - `CloudKit/ShipPulseKit.ckdb`

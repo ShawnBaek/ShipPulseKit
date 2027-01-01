@@ -2,15 +2,16 @@ import Foundation
 
 /// An error that ``ShipPulseKit/start(_:)`` throws.
 ///
-/// ShipPulseKit never crashes the host app. It throws instead, so you decide what to do;
-/// usually you log the error and keep going without metrics.
+/// A release build never crashes over a setup mistake. ShipPulseKit throws instead, so you
+/// decide what to do; usually you log the error and keep going without metrics. A signed debug
+/// build stops with an assertion when its entitlements don't list the container.
 ///
 /// Match on ``code``. It is a struct rather than an enum, like `CKError.Code`, so a later
 /// release can add codes without breaking your `switch`:
 ///
 /// ```swift
 /// do {
-///     try ShipPulseKit.start()
+///     try ShipPulseKit.start(Configuration(container: .default))
 /// } catch {
 ///     switch error.code {
 ///     case .iCloudContainerUnavailable: print(error.localizedDescription)
@@ -35,7 +36,7 @@ public struct ShipPulseKitError: Error, Equatable, Sendable {
         /// The app has no usable iCloud container.
         ///
         /// Add **Signing & Capabilities → iCloud → CloudKit** with a container, or set
-        /// ``Configuration/containerIdentifier`` to a container the app is entitled to.
+        /// ``Configuration/container`` to a container the app is entitled to.
         /// ``ShipPulseKitError/containerIdentifier`` and ``ShipPulseKitError/reason`` say
         /// which container and why.
         public static let iCloudContainerUnavailable = Code(rawValue: "iCloudContainerUnavailable")
@@ -48,8 +49,10 @@ public struct ShipPulseKitError: Error, Equatable, Sendable {
 
     /// What went wrong.
     public let code: Code
-    /// The container that was requested, or `nil` for the default container or when the
-    /// error isn't about a container.
+    /// The container that was requested, or `nil` when the error isn't about a container.
+    ///
+    /// It reads `iCloud.<Team ID>.shippulse` when the default was requested and the app's
+    /// signature has no Team ID.
     public let containerIdentifier: String?
     /// Why CloudKit rejected the container, or `nil` when the error isn't about a
     /// container.
@@ -58,10 +61,10 @@ public struct ShipPulseKitError: Error, Equatable, Sendable {
     /// The error ``ShipPulseKit/start(_:)`` throws when CloudKit can't open the container.
     ///
     /// - Parameters:
-    ///   - containerIdentifier: The container that was requested, or `nil` for the default.
+    ///   - containerIdentifier: The container that was requested.
     ///   - reason: Why CloudKit rejected it.
     /// - Returns: An error with code ``Code/iCloudContainerUnavailable``.
-    static func iCloudContainerUnavailable(containerIdentifier: String?, reason: String) -> ShipPulseKitError {
+    static func iCloudContainerUnavailable(containerIdentifier: String, reason: String) -> ShipPulseKitError {
         ShipPulseKitError(code: .iCloudContainerUnavailable, containerIdentifier: containerIdentifier, reason: reason)
     }
 
@@ -74,8 +77,7 @@ extension ShipPulseKitError: LocalizedError {
     public var errorDescription: String? {
         switch code {
         case .iCloudContainerUnavailable:
-            let target = containerIdentifier.map { "container \($0)" } ?? "the default iCloud container"
-            return "ShipPulseKit can't use \(target): \(reason ?? "unknown reason"). Enable iCloud with CloudKit in Signing & Capabilities, or pass a containerIdentifier the app is entitled to."
+            return "ShipPulseKit can't use container \(containerIdentifier ?? "unknown"): \(reason ?? "unknown reason"). Add it under Signing & Capabilities → iCloud → CloudKit, or pass .custom with a container the app lists."
         case .alreadyStarted:
             return "ShipPulseKit is already running."
         default:

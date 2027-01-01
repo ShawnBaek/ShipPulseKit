@@ -53,29 +53,28 @@ struct CloudKitUploader: RecordUploading {
     /// CloudKit raises for any other reason.
     ///
     /// - Parameters:
-    ///   - configuration: Supplies the container identifier.
+    ///   - configuration: Supplies the container.
     ///   - entitlements: The app's entitlements, or `nil` when it has none. Tests pass their own.
     /// - Throws: ``ShipPulseKitError`` with code ``ShipPulseKitError/Code/iCloudContainerUnavailable``.
     init(
         configuration: Configuration,
         entitlements: CloudKitEntitlements? = CloudKitEntitlements.ofRunningApp()
     ) throws(ShipPulseKitError) {
+        let choice = configuration.container
         guard let entitlements else {
-            throw .iCloudContainerUnavailable(
-                containerIdentifier: configuration.containerIdentifier,
-                reason: "the app's executable has no entitlements"
-            )
+            throw .iCloudContainerUnavailable(containerIdentifier: choice.label, reason: "the app's executable has no entitlements")
         }
-        if let problem = entitlements.problem(opening: configuration.containerIdentifier) {
-            throw .iCloudContainerUnavailable(containerIdentifier: configuration.containerIdentifier, reason: problem)
+        let identifier = entitlements.identifier(for: choice)
+        if let problem = entitlements.problem(opening: choice) {
+            throw .iCloudContainerUnavailable(containerIdentifier: identifier ?? choice.label, reason: problem)
         }
         var resolved: CKContainer?
         let exception = SPKCatchException {
-            resolved = configuration.containerIdentifier.map(CKContainer.init(identifier:)) ?? CKContainer.default()
+            resolved = identifier.map(CKContainer.init(identifier:))
         }
         guard exception == nil, let container = resolved else {
             throw .iCloudContainerUnavailable(
-                containerIdentifier: configuration.containerIdentifier,
+                containerIdentifier: identifier ?? choice.label,
                 reason: exception?.reason ?? "no iCloud container entitlement"
             )
         }

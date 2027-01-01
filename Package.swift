@@ -21,7 +21,7 @@ let package = Package(
         .target(name: "ShipPulseKitCore"),
         // Catches exceptions CloudKit raises when it opens a container.
         .target(name: "ShipPulseKitObjC"),
-        .target(name: "ShipPulseAcquisition", resources: [.process("PrivacyInfo.xcprivacy")]),
+        .target(name: "ShipPulseAcquisition", dependencies: ["ShipPulseKitCore"], resources: [.process("PrivacyInfo.xcprivacy")]),
         .target(name: "ShipPulseKit", dependencies: [
             "ShipPulseKitCore", "ShipPulseKitObjC",
             .target(name: "ShipPulseAcquisition", condition: .when(platforms: [.iOS, .macOS])),
