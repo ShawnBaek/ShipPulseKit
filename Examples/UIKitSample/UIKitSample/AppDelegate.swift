@@ -5,8 +5,10 @@ import UIKit
 final class AppDelegate: UIResponder, UIApplicationDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         // The only required line. In UIKit, every view controller is also tracked as a screen.
+        // The sample keeps its records in its own container, the one in its entitlements. Your apps
+        // can share one with `.default`.
         do {
-            try ShipPulseKit.start()
+            try ShipPulseKit.start(Configuration(container: .custom("iCloud.\(Bundle.main.bundleIdentifier ?? "")")))
         } catch {
             print("ShipPulseKit: \(error.localizedDescription)")
         }

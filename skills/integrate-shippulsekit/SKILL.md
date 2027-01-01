@@ -63,7 +63,7 @@ account. In their other apps they refresh the list and check the same container.
 
 If a released version of the app already sends records to another container, read "Moving to
 another container" in the README and **Ask** before changing it: history stays behind, and installs
-already recorded get no `SPInstall` record in the new container.
+that 0.2.7 or later already recorded get no `SPInstall` record in the new container.
 
 ShipPulseKit writes to the container's public database for cross-user ShipPulse dashboards.
 

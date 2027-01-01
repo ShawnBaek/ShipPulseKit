@@ -56,7 +56,8 @@ extension ShipPulseKit {
             try start(configuration, isMetricKitAvailable: MetricKitSupport.isAvailable)
         } catch {
             // Unsigned builds, such as CI test hosts, have no entitlements to check, so they only throw.
-            if error.code == .iCloudContainerUnavailable, CloudKitEntitlements.ofRunningApp() != nil {
+            if error.code == .iCloudContainerUnavailable,
+               CloudKitEntitlements.ofRunningApp()?.problem(opening: configuration.container) != nil {
                 assertionFailure(error.localizedDescription)
             }
             throw error

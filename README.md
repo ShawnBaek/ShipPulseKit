@@ -207,9 +207,10 @@ Use `ShipPulseKit.acquisition.purchase(_:)` for a StoreKit purchase, or use
 `purchaseOptions()` and `observe(_:)` with a StoreKit paywall. The host still
 verifies the transaction, grants access and finishes it. Pass the same container to
 `ShipPulseKit.start` and `ShipPulseKit.acquisition.start(container:)`. When upgrading from 0.2.4, replace
-the first `refresh()` call with `start()` to select the destination before uploading. Add the
+the first `refresh()` call with `start(container:)` to select the destination before uploading. Add the
 [`SPAcquisitionStage` schema](CloudKit/Acquisition.ckdb) to that container’s public
-database. StoreKit continues to work in apps without an existing CloudKit container.
+database. In a release build, StoreKit continues to work in apps without a CloudKit container; a
+signed debug build on a device stops with an assertion instead.
 The metrics APIs require OS 27 and keep their separate `ShipPulseKit.start(_:)` entry point:
 `acquisition.start` alone sends no metrics, diagnostics or retention.
 
@@ -280,18 +281,22 @@ An app writes to one container at a time. After an update that changes `containe
 - Records already uploaded stay in the old container. Records still queued on the device go to the
   new one.
 - People who don't update keep sending to the old container, so keep its token until they have.
-- An install the old container already accepted isn't sent to the new one. Its active days are, so
-  the new container has no `SPInstall` record, and no cohort, for those installs.
+- An install that 0.2.7 or later already sent to the old container isn't sent to the new one. Its
+  active days are, so the new container has no `SPInstall` record, and no cohort, for those
+  installs. Updating from 0.2.6 or earlier sends the install again, to the new container.
+- Apple Ads stages are sent again, so the new container has them all.
 
 An app that hasn't sent records yet has nothing to move.
 
 ### Upgrading from 0.2.x
 
-**Choose the container in code.** `start()` without a configuration no longer compiles.
+**Choose the container in code.** `start()`, `acquisition.start()` and a `Configuration` without a
+container no longer compile.
 
 - If you passed `containerIdentifier: "iCloud.…"`, use `container: .custom("iCloud.…")`, or `.default`
-  if it is `iCloud.<Team ID>.shippulse`. The old parameter still works, with a warning.
-- If you passed nothing, records went to the first container in the app's entitlements. To keep
+  if it is `iCloud.<Team ID>.shippulse`. The old parameter still works, with a warning, but no
+  longer accepts `nil` or an optional. The `containerIdentifier` property is now `container`.
+- If you passed nothing or `nil`, records went to the first container in the app's entitlements. To keep
   that, pass it as `.custom("iCloud.…")`. Using `.default` instead [moves the
   app](#moving-to-another-container).
 

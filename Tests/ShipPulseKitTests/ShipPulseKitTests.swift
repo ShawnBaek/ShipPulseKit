@@ -817,6 +817,16 @@ private actor RecordingUploader: RecordUploading {
     }
 }
 
+@Suite struct ConfigurationTests {
+    @available(*, deprecated, message: "Covers the deprecated initializers.")
+    @Test func olderInitializersNameTheSameContainer() {
+        let current = Configuration(container: .custom("iCloud.x"), sampling: .fixed(rate: 0.5))
+        #expect(Configuration(containerIdentifier: "iCloud.x", sampling: .fixed(rate: 0.5)) == current)
+        #expect(Configuration(containerIdentifier: "iCloud.x", maxQueuedRecords: 7)
+            == Configuration(container: .custom("iCloud.x"), maxPendingRecords: 7))
+    }
+}
+
 @Suite struct CloudKitEntitlementsTests {
     private let usable = CloudKitEntitlements(
         services: ["CloudKit"], containers: ["iCloud.com.example.a", "iCloud.ABCDE12345.shippulse"], teamIdentifier: "ABCDE12345")
