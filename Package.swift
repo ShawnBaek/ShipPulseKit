@@ -24,7 +24,7 @@ let package = Package(
         .target(name: "ShipPulseAcquisition", dependencies: ["ShipPulseKitCore"], resources: [.process("PrivacyInfo.xcprivacy")]),
         .target(name: "ShipPulseKit", dependencies: [
             "ShipPulseKitCore", "ShipPulseKitObjC",
-            .target(name: "ShipPulseAcquisition", condition: .when(platforms: [.iOS, .macOS])),
+            .target(name: "ShipPulseAcquisition", condition: .when(platforms: [.iOS, .macCatalyst, .macOS])),
         ]),
         .testTarget(name: "ShipPulseAcquisitionTests", dependencies: ["ShipPulseAcquisition"]),
         .testTarget(name: "ShipPulseKitTests", dependencies: ["ShipPulseKit", "ShipPulseKitCore"]),
