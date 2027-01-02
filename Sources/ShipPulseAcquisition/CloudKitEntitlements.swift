@@ -1,4 +1,5 @@
 import Foundation
+import ShipPulseKitCore
 
 /// The iCloud entitlements the running app was signed with.
 ///
@@ -11,15 +12,19 @@ struct CloudKitEntitlements: Equatable, Sendable {
     var services: [String]
     /// The value of `com.apple.developer.icloud-container-identifiers`.
     var containers: [String]
+    /// The value of `com.apple.developer.team-identifier`, or `nil` when the signature has none.
+    var teamIdentifier: String?
 
     /// Creates entitlements from their values.
     ///
     /// - Parameters:
     ///   - services: The iCloud services the app may use.
     ///   - containers: The iCloud containers the app may use.
-    init(services: [String], containers: [String]) {
+    ///   - teamIdentifier: The Team ID the app is signed with.
+    init(services: [String], containers: [String], teamIdentifier: String? = nil) {
         self.services = services
         self.containers = containers
+        self.teamIdentifier = teamIdentifier
     }
 
     /// Reads the iCloud entries from an entitlements property list.
@@ -33,6 +38,7 @@ struct CloudKitEntitlements: Equatable, Sendable {
         let services = entitlements["com.apple.developer.icloud-services"]
         self.services = services as? [String] ?? (services as? String).map { [$0] } ?? []
         self.containers = entitlements["com.apple.developer.icloud-container-identifiers"] as? [String] ?? []
+        self.teamIdentifier = entitlements["com.apple.developer.team-identifier"] as? String
     }
 
     /// Reads the entitlements of the running app, or of the extension hosting this code.
@@ -55,19 +61,24 @@ struct CloudKitEntitlements: Equatable, Sendable {
         return CloudKitEntitlements(propertyList: propertyList)
     }
 
+    /// The identifier a container choice stands for in this app, or `nil` when it has no
+    /// Team ID and no shared container.
+    func identifier(for container: ShipPulseContainer) -> String? {
+        container.identifier(teamIdentifier: teamIdentifier, containers: containers)
+    }
+
     /// Says why these entitlements can't open a container.
     ///
-    /// - Parameter containerIdentifier: The requested container, or `nil` for the default.
-    /// - Returns: A reason for the caller, or `nil` when the container is
-    ///   usable.
-    func problem(opening containerIdentifier: String?) -> String? {
+    /// - Parameter container: The requested container.
+    /// - Returns: A reason for the caller, or `nil` when the container is usable.
+    func problem(opening container: ShipPulseContainer) -> String? {
         guard services.contains("CloudKit") || services.contains("*") else {
             return "the app isn't entitled to CloudKit (com.apple.developer.icloud-services)"
         }
         guard !containers.isEmpty else {
             return "the app lists no iCloud containers (com.apple.developer.icloud-container-identifiers)"
         }
-        if let containerIdentifier, !containers.contains(containerIdentifier) {
+        guard let identifier = identifier(for: container), containers.contains(identifier) else {
             return "the app's entitlements list only \(containers.joined(separator: ", "))"
         }
         return nil

@@ -9,7 +9,8 @@ To add ShipPulseKit to an app instead, follow
 
 ShipPulseKit is a Swift package that third-party apps embed. It collects MetricKit metrics
 and diagnostics plus anonymous retention signals, queues them on
-disk, and uploads them to the **host app's own CloudKit container**. There is no server.
+disk, and uploads them to a **CloudKit container the developer owns**. There is no server. One
+container shared by all apps of a team is the recommended setup; a container per app also works.
 
 The [ShipPulse](https://github.com/ShawnBaek/ShipPulse) app reads those records.
 `ShipPulseKitCore` is shared by both sides.
@@ -19,7 +20,8 @@ The [ShipPulse](https://github.com/ShawnBaek/ShipPulse) app reads those records.
 ```
 Package.swift                 iOS / macOS / watchOS / visionOS 27+
 Sources/ShipPulseKitCore/     Pure Swift, no Apple-UI or CloudKit: Schema, MetricSummary /
-                              DailyReport, Histogram, Aggregation, Sampling.
+                              DailyReport, Histogram, Aggregation, Sampling,
+                              ShipPulseContainer (`.default` or `.custom`).
                               Also imported by the ShipPulse app.
 Sources/ShipPulseKit/         The SDK: Engine, MetricKitCollector, ReportMapper,
                               DataContainer (sole owner of on-device state: queued
@@ -29,7 +31,7 @@ Sources/ShipPulseKit/         The SDK: Engine, MetricKitCollector, ReportMapper,
                               CloudKitEntitlements (checked before touching CKContainer)
 Sources/ShipPulseKitObjC/     One function: catches an NSException CloudKit raises. It can't
                               catch CloudKit's trap when the app has no iCloud entitlement.
-CloudKit/ShipPulseKit.ckdb    Schema fragment, merged into each host container
+CloudKit/ShipPulseKit.ckdb    Schema fragment, merged into each container that receives records
 docs/                         CloudKitSchema.md, HitchTracking.md
 Sources/*/*.docc/             DocC landing pages (Product → Build Documentation in Xcode)
 Tests/ShipPulseKitTests/      Swift Testing
@@ -62,8 +64,9 @@ Import replaces the whole schema of the target environment.
 1. **Never crash or block the host app.**
    - No `fatalError`, force unwraps on external data, or `try!` in `Sources/ShipPulseKit`.
    - Keep main-thread work tiny.
-   - A missing iCloud container makes `start()` throw `ShipPulseKitError`; nothing else
-     fails. Without the entitlement CloudKit traps on iOS, which nothing can catch, so
+   - A missing iCloud container makes `start(_:)` throw `ShipPulseKitError`; nothing else
+     fails. The one deliberate exception is `assertionFailure` in signed debug builds whose
+     entitlements don't list the chosen container. Release builds only throw. Without the entitlement CloudKit traps on iOS, which nothing can catch, so
      `CloudKitEntitlements` must pass before any `CKContainer` call.
 2. **Schema changes go in three places in one change:**
    - `CloudKit/ShipPulseKit.ckdb`

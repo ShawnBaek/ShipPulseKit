@@ -24,14 +24,14 @@ func noUploadForUnmatchedIncompleteOrDevelopmentPayload(_ json: String) throws {
 
 
 @Test func existingCloudKitEntitlementsDetermineTheAcquisitionDestination() throws {
-    let entitlements = CloudKitEntitlements(services: ["CloudKit"], containers: ["iCloud.com.app", "iCloud.com.app.metrics"])
-    #expect(try AcquisitionCloud.resolveContainerIdentifier(nil, entitlements: entitlements) == "iCloud.com.app")
-    #expect(try AcquisitionCloud.resolveContainerIdentifier("iCloud.com.app.metrics", entitlements: entitlements) == "iCloud.com.app.metrics")
+    let entitlements = CloudKitEntitlements(services: ["CloudKit"], containers: ["iCloud.com.app", "iCloud.ABCDE12345.shippulse"], teamIdentifier: "ABCDE12345")
+    #expect(try AcquisitionCloud.resolve(.default, entitlements: entitlements) == "iCloud.ABCDE12345.shippulse")
+    #expect(try AcquisitionCloud.resolve(.custom("iCloud.com.app"), entitlements: entitlements) == "iCloud.com.app")
     #expect(throws: AcquisitionCloud.AccessError.missingEntitlement) {
-        try AcquisitionCloud.resolveContainerIdentifier("iCloud.com.unlisted", entitlements: entitlements)
+        try AcquisitionCloud.resolve(.custom("iCloud.com.unlisted"), entitlements: entitlements)
     }
     #expect(throws: AcquisitionCloud.AccessError.missingEntitlement) {
-        try AcquisitionCloud.resolveContainerIdentifier(nil, entitlements: nil)
+        try AcquisitionCloud.resolve(.default, entitlements: nil)
     }
 }
 

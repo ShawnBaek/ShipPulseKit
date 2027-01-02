@@ -3,6 +3,10 @@
 ShipPulseKit writes to the **public database of a container you own**. The ShipPulse app
 reads data across users from that database. There is no ShipPulse server.
 
+We recommend one container for all apps of your team, so you install this schema once. Records carry
+`bundleID`, and `SPConfig` has one record per app. A container per app works too; then install the
+schema in each.
+
 The schema source is [`CloudKit/ShipPulseKit.ckdb`](../CloudKit/ShipPulseKit.ckdb).
 
 ## Record types
@@ -167,7 +171,8 @@ Then:
   `arguments` removed, because they can hold runtime strings with user data.
 - **What CloudKit adds:** every record carries `___createdBy`, the creator's
   container-scoped user record ID. It is stable across reinstalls, so it links all records
-  from one iCloud account, including diagnostics. Public-database records are readable by
+  from one iCloud account, including diagnostics. In a container shared by several apps, it links
+  that account's records across those apps. Public-database records are readable by
   any client of the container (`_world` READ).
 - **Privacy label:** declare *Diagnostics → Performance Data* and *Crash Data*, not used for
   tracking. Because of `___createdBy`, decide with your own policy whether they count as

@@ -6,8 +6,8 @@ Record every MetricKit metric and diagnostic in your own CloudKit container, wit
 
 ShipPulseKit measures nothing itself: no frame timers or sampling of the render loop.
 Hitches, hangs, launch time, memory and every other metric come from Apple's daily MetricKit
-reports, broken down by screen. Records are written to disk first and uploaded to your app's
-CloudKit container's public database. The ShipPulse app reads those records directly.
+reports, broken down by screen. Records are written to disk first and uploaded to the public
+database of a CloudKit container you own. The ShipPulse app reads those records directly.
 There is no server.
 
 visionOS has no daily metric reports, so it sends diagnostics and retention only. watchOS
@@ -15,14 +15,18 @@ has no MetricKit, so it sends retention only.
 
 ```swift
 do {
-    try ShipPulseKit.start()
+    try ShipPulseKit.start(Configuration(container: .default))
 } catch {
     print(error.localizedDescription)
 }
 ```
 
+`.default` is one container for all apps of your team, `iCloud.<Team ID>.shippulse`: you deploy the
+schema once and read every app with one API token. Use `.custom(_:)` for a container per app.
+
 Enable **Signing & Capabilities → iCloud → CloudKit** with a container before calling
-``ShipPulseKit/ShipPulseKit/start(_:)``. Without a usable container it throws
+``ShipPulseKit/ShipPulseKit/start(_:)``. Without a usable container a signed debug build stops with
+an assertion, and any other build throws
 ``ShipPulseKitError`` with code ``ShipPulseKitError/Code/iCloudContainerUnavailable`` instead of
 crashing, and the app runs on without metrics.
 
@@ -47,6 +51,7 @@ stay on disk for
 
 - ``ShipPulseKit/ShipPulseKit/start(_:)``
 - ``Configuration``
+- ``ShipPulseContainer``
 - ``SamplingMode``
 - ``ShipPulseKitError``
 

@@ -7,13 +7,13 @@ There are three levels. Most apps only need the first.
 ```swift
 // SwiftUI
 @main struct MyApp: App {
-    init() { try? ShipPulseKit.start() }
+    init() { try? ShipPulseKit.start(Configuration(container: .default)) }
     var body: some Scene { WindowGroup { ContentView() } }
 }
 
 // UIKit: AppDelegate
 func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-    try? ShipPulseKit.start()
+    try? ShipPulseKit.start(Configuration(container: .default))
     return true
 }
 ```

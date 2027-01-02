@@ -674,7 +674,7 @@ private actor RecordingUploader: RecordUploading {
 
 @Suite struct EngineTests {
     @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
-    @MainActor private func makeEngine(_ uploader: RecordingUploader, configuration: Configuration = Configuration(sampling: .fixed(rate: 1), diagnosticSampling: .fixed(rate: 1)), isInForeground: Bool = true) throws -> (Engine, DataContainer) {
+    @MainActor private func makeEngine(_ uploader: RecordingUploader, configuration: Configuration = Configuration(container: .default, sampling: .fixed(rate: 1), diagnosticSampling: .fixed(rate: 1)), isInForeground: Bool = true) throws -> (Engine, DataContainer) {
         let container = DataContainer(directory: temporaryDirectory(), maxAge: 3600, maxCount: 500, bundleIdentifier: context.bundleIdentifier, defaultsSuite: freshSuite())
         let engine = try Engine(configuration: configuration, container: container, uploader: uploader, context: context, isInForeground: { isInForeground })
         return (engine, container)
@@ -748,7 +748,7 @@ private actor RecordingUploader: RecordUploading {
         let container = DataContainer(directory: temporaryDirectory(), legacyDirectory: legacy, maxAge: 3600, maxCount: 500,
                                       bundleIdentifier: context.bundleIdentifier, defaultsSuite: freshSuite())
         let uploader = RecordingUploader()
-        let engine = try Engine(configuration: Configuration(sampling: .fixed(rate: 1)), container: container, uploader: uploader, context: context)
+        let engine = try Engine(configuration: Configuration(container: .default, sampling: .fixed(rate: 1)), container: container, uploader: uploader, context: context)
         await engine.flush()
         #expect(await uploader.batches.count == 1)
         #expect(Set(await uploader.batches.flatMap { $0 }) == Set(stranded.map(\.recordName)))
@@ -798,7 +798,7 @@ private actor RecordingUploader: RecordUploading {
     @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @MainActor @Test func zeroRateQueuesNothing() async throws {
         let uploader = RecordingUploader()
-        let (engine, container) = try makeEngine(uploader, configuration: Configuration(sampling: .fixed(rate: 0)))
+        let (engine, container) = try makeEngine(uploader, configuration: Configuration(container: .default, sampling: .fixed(rate: 0)))
         await engine.enqueue([PendingRecord(kind: .activeDay, recordName: "a", fields: [:], createdAt: Date())])
         #expect(try await container.pendingCount() == 0)
         #expect(await uploader.batches.isEmpty)
@@ -807,7 +807,7 @@ private actor RecordingUploader: RecordUploading {
     @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @MainActor @Test func storesPublishedRatesOncePerDay() async throws {
         let uploader = RecordingUploader(config: RemoteSamplingConfig(sampleRate: 0.5, diagnosticSampleRate: 0.2))
-        let (engine, container) = try makeEngine(uploader, configuration: Configuration())
+        let (engine, container) = try makeEngine(uploader, configuration: Configuration(container: .default))
         let now = day("2026-11-01T09:00:00Z")
         await engine.refreshSamplingConfig(now: now)
         #expect(await container.sampling() == DataContainer.StoredSampling(sampleRate: 0.5, diagnosticSampleRate: 0.2, fetchedAt: now))
@@ -817,25 +817,50 @@ private actor RecordingUploader: RecordUploading {
     }
 }
 
+@Suite struct ConfigurationTests {
+    @available(*, deprecated, message: "Covers the deprecated initializers.")
+    @Test func olderInitializersNameTheSameContainer() {
+        let current = Configuration(container: .custom("iCloud.x"), sampling: .fixed(rate: 0.5))
+        #expect(Configuration(containerIdentifier: "iCloud.x", sampling: .fixed(rate: 0.5)) == current)
+        #expect(Configuration(containerIdentifier: "iCloud.x", maxQueuedRecords: 7)
+            == Configuration(container: .custom("iCloud.x"), maxPendingRecords: 7))
+    }
+}
+
 @Suite struct CloudKitEntitlementsTests {
-    private let usable = CloudKitEntitlements(services: ["CloudKit"], containers: ["iCloud.com.example.a", "iCloud.com.example.b"])
+    private let usable = CloudKitEntitlements(
+        services: ["CloudKit"], containers: ["iCloud.com.example.a", "iCloud.ABCDE12345.shippulse"], teamIdentifier: "ABCDE12345")
 
     @Test func allowsTheDefaultAndAnyListedContainer() {
-        #expect(usable.problem(opening: nil) == nil)
-        #expect(usable.problem(opening: "iCloud.com.example.b") == nil)
-        #expect(CloudKitEntitlements(services: ["*"], containers: ["iCloud.x"]).problem(opening: nil) == nil)
+        #expect(usable.problem(opening: .default) == nil)
+        #expect(usable.problem(opening: .custom("iCloud.com.example.a")) == nil)
+        #expect(CloudKitEntitlements(services: ["*"], containers: ["iCloud.x"]).problem(opening: .custom("iCloud.x")) == nil)
+    }
+
+    @Test func defaultIsTheTeamsSharedContainerNotTheFirstOne() {
+        #expect(usable.identifier(for: .default) == "iCloud.ABCDE12345.shippulse")
+        // Without a Team ID, the shared container is recognized by its name.
+        let unsignedTeam = CloudKitEntitlements(services: ["CloudKit"], containers: usable.containers)
+        #expect(unsignedTeam.identifier(for: .default) == "iCloud.ABCDE12345.shippulse")
+        #expect(CloudKitEntitlements(services: ["CloudKit"], containers: ["iCloud.com.shippulse"]).identifier(for: .default) == nil)
     }
 
     @Test func rejectsMissingEntitlements() {
-        #expect(CloudKitEntitlements(services: [], containers: ["iCloud.x"]).problem(opening: nil) != nil)
-        #expect(CloudKitEntitlements(services: ["CloudDocuments"], containers: ["iCloud.x"]).problem(opening: nil) != nil)
-        #expect(CloudKitEntitlements(services: ["CloudKit"], containers: []).problem(opening: nil) != nil)
-        #expect(usable.problem(opening: "iCloud.com.other") != nil)
+        #expect(CloudKitEntitlements(services: [], containers: ["iCloud.x"]).problem(opening: .custom("iCloud.x")) != nil)
+        #expect(CloudKitEntitlements(services: ["CloudDocuments"], containers: ["iCloud.x"]).problem(opening: .custom("iCloud.x")) != nil)
+        #expect(CloudKitEntitlements(services: ["CloudKit"], containers: []).problem(opening: .default) != nil)
+        #expect(usable.problem(opening: .custom("iCloud.com.other")) != nil)
+        // The app's own container never stands in for a missing shared one.
+        let ownOnly = CloudKitEntitlements(services: ["CloudKit"], containers: ["iCloud.com.example.a"], teamIdentifier: "ABCDE12345")
+        #expect(ownOnly.problem(opening: .default) != nil)
     }
 
     @Test func readsAPropertyList() throws {
         let services = try #require(CloudKitEntitlements(propertyList: MachOFixture.plist(services: ["CloudKit"], containers: ["iCloud.x"])))
         #expect(services == CloudKitEntitlements(services: ["CloudKit"], containers: ["iCloud.x"]))
+
+        let team = try PropertyListSerialization.data(fromPropertyList: ["com.apple.developer.team-identifier": "ABCDE12345"], format: .xml, options: 0)
+        #expect(CloudKitEntitlements(propertyList: team)?.teamIdentifier == "ABCDE12345")
 
         let wildcard = try PropertyListSerialization.data(fromPropertyList: ["com.apple.developer.icloud-services": "*"], format: .xml, options: 0)
         #expect(CloudKitEntitlements(propertyList: wildcard)?.services == ["*"])
@@ -844,15 +869,15 @@ private actor RecordingUploader: RecordUploading {
 
     /// Everything reaching `CKContainer` is gated here: with nothing granted it must not be called.
     @Test func uploaderThrowsWithoutTouchingCloudKit() {
-        let cases: [(CloudKitEntitlements?, String?)] = [
-            (nil, nil),
-            (nil, "iCloud.com.example.a"),
-            (CloudKitEntitlements(services: [], containers: []), nil),
-            (usable, "iCloud.com.other"),
+        let cases: [(CloudKitEntitlements?, ShipPulseContainer)] = [
+            (nil, .default),
+            (nil, .custom("iCloud.com.example.a")),
+            (CloudKitEntitlements(services: [], containers: []), .default),
+            (usable, .custom("iCloud.com.other")),
         ]
-        for (entitlements, identifier) in cases {
+        for (entitlements, container) in cases {
             #expect(throws: ShipPulseKitError.self) {
-                _ = try CloudKitUploader(configuration: Configuration(containerIdentifier: identifier), entitlements: entitlements)
+                _ = try CloudKitUploader(configuration: Configuration(container: container), entitlements: entitlements)
             }
         }
     }
@@ -862,7 +887,7 @@ private actor RecordingUploader: RecordUploading {
     @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func startThrowsInAProcessWithoutEntitlements() throws {
         do {
-            try ShipPulseKit.start(Configuration(), isMetricKitAvailable: true)
+            try ShipPulseKit.start(Configuration(container: .default), isMetricKitAvailable: true)
             Issue.record("start() should have thrown")
         } catch {
             #expect(error.code == .iCloudContainerUnavailable)

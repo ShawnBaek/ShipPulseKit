@@ -1,18 +1,21 @@
 import Foundation
+// Hosts that use MemberImportVisibility need only `import ShipPulseKit` to write `.default`.
+@_exported import enum ShipPulseKitCore.ShipPulseContainer
 
 /// Options for ``ShipPulseKit/start(_:)``.
 ///
-/// The defaults suit most apps; pass a configuration only to change the container or turn
-/// something off:
+/// The container is required; the other defaults suit most apps:
 ///
 /// ```swift
-/// try ShipPulseKit.start(.init(containerIdentifier: "iCloud.com.example.metrics"))
+/// try ShipPulseKit.start(Configuration(container: .default))
 /// ```
 public struct Configuration: Sendable, Equatable {
-    /// The iCloud container identifier, for example `iCloud.com.example.app`.
+    /// The iCloud container records go to.
     ///
-    /// `nil` uses the first container in the app's entitlements.
-    public var containerIdentifier: String?
+    /// `.default` is `iCloud.<Team ID>.shippulse`, one container for all apps of your team, so
+    /// they share a schema and an API token; records carry each app's bundle identifier. Use
+    /// `.custom(_:)` for any other container. Either way, the app's entitlements must list it.
+    public var container: ShipPulseContainer
     /// Whether daily MetricKit metric reports are recorded.
     public var collectsMetrics: Bool
     /// Whether MetricKit diagnostics (crashes, hangs, exceptions) are recorded.
@@ -46,7 +49,7 @@ public struct Configuration: Sendable, Equatable {
 
     /// Creates a configuration. Every parameter matches the property of the same name.
     public init(
-        containerIdentifier: String? = nil,
+        container: ShipPulseContainer,
         collectsMetrics: Bool = true,
         collectsDiagnostics: Bool = true,
         tracksRetention: Bool = true,
@@ -57,7 +60,7 @@ public struct Configuration: Sendable, Equatable {
         maxPendingRecordAge: TimeInterval = 30 * 24 * 60 * 60,
         maxPendingRecords: Int = 500
     ) {
-        self.containerIdentifier = containerIdentifier
+        self.container = container
         self.collectsMetrics = collectsMetrics
         self.collectsDiagnostics = collectsDiagnostics
         self.tracksRetention = tracksRetention
@@ -70,8 +73,36 @@ public struct Configuration: Sendable, Equatable {
     }
 }
 
-// 0.1.0 names, kept so host apps get a rename fix-it instead of an error.
+// Older names, kept so host apps get a deprecation warning instead of an error.
 extension Configuration {
+    /// Creates a configuration with the 0.2 container parameter.
+    @available(*, deprecated, message: "Use container: .custom(_:), or container: .default for iCloud.<Team ID>.shippulse.")
+    public init(
+        containerIdentifier: String,
+        collectsMetrics: Bool = true,
+        collectsDiagnostics: Bool = true,
+        tracksRetention: Bool = true,
+        sampling: SamplingMode = .automatic,
+        diagnosticSampling: SamplingMode = .automatic,
+        additionalStateDomains: Set<String> = [],
+        tracksScreensAutomatically: Bool = true,
+        maxPendingRecordAge: TimeInterval = 30 * 24 * 60 * 60,
+        maxPendingRecords: Int = 500
+    ) {
+        self.init(
+            container: .custom(containerIdentifier),
+            collectsMetrics: collectsMetrics,
+            collectsDiagnostics: collectsDiagnostics,
+            tracksRetention: tracksRetention,
+            sampling: sampling,
+            diagnosticSampling: diagnosticSampling,
+            additionalStateDomains: additionalStateDomains,
+            tracksScreensAutomatically: tracksScreensAutomatically,
+            maxPendingRecordAge: maxPendingRecordAge,
+            maxPendingRecords: maxPendingRecords
+        )
+    }
+
     /// Creates a configuration with the 0.1.0 parameter names.
     ///
     /// `@_disfavoredOverload` keeps calls that use none of the old names on the current
@@ -79,7 +110,7 @@ extension Configuration {
     @available(*, deprecated, message: "Use automaticScreenTracking → tracksScreensAutomatically, maxQueueAge → maxPendingRecordAge, maxQueuedRecords → maxPendingRecords.")
     @_disfavoredOverload
     public init(
-        containerIdentifier: String? = nil,
+        containerIdentifier: String,
         collectsMetrics: Bool = true,
         collectsDiagnostics: Bool = true,
         tracksRetention: Bool = true,
@@ -91,7 +122,7 @@ extension Configuration {
         maxQueuedRecords: Int = 500
     ) {
         self.init(
-            containerIdentifier: containerIdentifier,
+            container: .custom(containerIdentifier),
             collectsMetrics: collectsMetrics,
             collectsDiagnostics: collectsDiagnostics,
             tracksRetention: tracksRetention,

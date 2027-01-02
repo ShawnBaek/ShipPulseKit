@@ -1,4 +1,5 @@
 import Foundation
+@_exported import enum ShipPulseKitCore.ShipPulseContainer
 import StoreKit
 #if os(iOS)
 import CloudKit
@@ -47,21 +48,32 @@ public actor ShipPulseAcquisition {
     }
     #endif
 
-    /// Starts reporting to the host app's existing CloudKit container.
-    /// Choose the same identifier as performance monitoring, or pass nil for the first entitled container.
-    /// With no matching CloudKit entitlement, reporting stays inactive and StoreKit works normally.
-    public func start(containerIdentifier: String? = nil) async {
+    /// Starts reporting to a CloudKit container listed in the host app's entitlements.
+    ///
+    /// Without that entitlement, reporting stays inactive and StoreKit works normally. A signed
+    /// debug build on a device stops with an assertion instead, so the mistake is noticed early.
+    ///
+    /// - Parameter container: The same container as performance monitoring.
+    public func start(container: ShipPulseContainer) async {
         #if os(iOS) && !targetEnvironment(simulator)
         if self.containerIdentifier == nil {
-            self.containerIdentifier = try? AcquisitionCloud.resolveContainerIdentifier(
-                containerIdentifier, entitlements: .ofRunningApp()
-            )
+            let entitlements = CloudKitEntitlements.ofRunningApp()
+            self.containerIdentifier = try? AcquisitionCloud.resolve(container, entitlements: entitlements)
+            if let problem = entitlements?.problem(opening: container) {
+                assertionFailure("ShipPulseKit can't use container \(container.label): \(problem).")
+            }
         }
         await refresh()
         #endif
     }
 
-    /// Retries attribution and pending writes after the app calls `start(containerIdentifier:)`.
+    /// Starts reporting to a container named by its identifier.
+    @available(*, deprecated, message: "Use start(container:) with .default or .custom(_:).")
+    public func start(containerIdentifier: String) async {
+        await start(container: .custom(containerIdentifier))
+    }
+
+    /// Retries attribution and pending writes after the app calls `start(container:)`.
     public func refresh() async {
         #if os(iOS) && !targetEnvironment(simulator)
         guard let containerIdentifier else { return }

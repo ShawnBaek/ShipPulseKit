@@ -42,8 +42,8 @@ private let metricKitPath = "/System/Library/Frameworks/MetricKit.framework/Metr
     /// A real start would throw here: the test process has no iCloud container.
     @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func startDoesNothing() async throws {
-        try ShipPulseKit.start(Configuration(), isMetricKitAvailable: false)
-        try ShipPulseKit.start(Configuration(), isMetricKitAvailable: false)
+        try ShipPulseKit.start(Configuration(container: .default), isMetricKitAvailable: false)
+        try ShipPulseKit.start(Configuration(container: .default), isMetricKitAvailable: false)
         await ShipPulseKit.flush()
     }
 
@@ -72,7 +72,7 @@ private let metricKitPath = "/System/Library/Frameworks/MetricKit.framework/Metr
     /// `start` left the engine nil, so the operation must run without a `MetricManager`.
     @available(iOS 27.0, macOS 27.0, watchOS 27.0, visionOS 27.0, *)
     @Test func launchTaskRunsUntracked() async throws {
-        try ShipPulseKit.start(Configuration(), isMetricKitAvailable: false)
+        try ShipPulseKit.start(Configuration(container: .default), isMetricKitAvailable: false)
         let result = await ShipPulseKit.trackLaunchTask("Test") { 42 }
         #expect(result == 42)
     }

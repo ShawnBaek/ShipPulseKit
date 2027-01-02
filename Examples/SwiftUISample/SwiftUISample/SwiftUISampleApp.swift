@@ -7,8 +7,10 @@ struct SwiftUISampleApp: App {
 
     init() {
         // The only required line. Collects every MetricKit metric, diagnostics and retention.
+        // The sample keeps its records in its own container, the one in its entitlements. Your apps
+        // can share one with `.default`.
         do {
-            try ShipPulseKit.start()
+            try ShipPulseKit.start(Configuration(container: .custom("iCloud.\(Bundle.main.bundleIdentifier ?? "")")))
         } catch {
             print("ShipPulseKit: \(error.localizedDescription)")
         }
